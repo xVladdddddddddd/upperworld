@@ -1,3 +1,99 @@
 # Upperworld
 
-A remake of upperworld.io, the unfinished spiritual successor to moomoo.io.
+A remake of **upperworld.io**, the unfinished spiritual successor to moomoo.io.
+Moomoo.io's core loop is the baseline; the upperworld.io concept art adds a
+class tree, ore tiers and modular settlements on top.
+
+- Game design doc: https://claude.ai/artifact/LESsekc8oEEHM5dqeSmTEn
+- Architecture plan: https://claude.ai/artifact/EmDJFfdjoUL5JshwWxqQak
+
+## Running it
+
+You need Node.js 20 or newer.
+
+```sh
+npm install
+npm run dev        # server on :8081 + client on http://localhost:5173 (hot reload)
+```
+
+Open http://localhost:5173 in two tabs to see two players.
+
+Other commands:
+
+```sh
+npm test           # unit and gameplay tests (Vitest)
+npm run typecheck  # TypeScript strict mode, all three packages
+npm run build      # bundle the client into client/dist
+npm start          # one process serves client/dist and the game on :8081 (PORT to change)
+```
+
+## Controls
+
+WASD or arrows to move, mouse to aim, left click or space to hit, Q (or 2) to
+hold an apple and click to eat it, 1 for your weapon.
+
+## How the code is organised
+
+Three npm workspaces in one repo:
+
+| Package | What it is | C++ analogy |
+|---|---|---|
+| `shared/` | Constants, data tables, binary protocol, math. Imported by both sides. | A header-only library both executables `#include`. |
+| `server/` | Node.js process: WebSocket server and the authoritative simulation. | The judge: owns the truth, runs every rule. |
+| `client/` | Browser code: rendering, interpolation, input, HUD. Bundled by Vite. | A viewer that only sends key presses and draws what it is told. |
+
+### Server (`server/src`)
+
+- `index.ts`: HTTP + WebSocket on `/ws`. Decodes messages and only *queues*
+  them on the `Connection`; it never touches the world directly. Kicks clients
+  that flood or send malformed bytes.
+- `loop.ts`: fixed timestep. Measures real time and runs as many 50 ms ticks as
+  are owed, so the simulation always advances by the same `DT`.
+- `world.ts`: `World.tick()` runs the phases in order: apply inputs, move,
+  collide, combat and gathering, cleanup (deaths), broadcast.
+- `grid.ts`: uniform grid for "what is near here" queries. One static grid
+  (resources, later buildings) built once, one player grid rebuilt every tick.
+- `worldgen.ts`: seeded placement of trees, bushes, stone and the eight ores by
+  biome.
+- `entities.ts`: `Player` and `Resource`. Plain classes with every field set in
+  the constructor so V8 can treat them like fixed-layout structs.
+
+### Network (`shared/src/protocol.ts`, `shared/src/binary.ts`)
+
+Binary messages over one WebSocket: a 1-byte type then fixed fields, written
+with a small `BinaryWriter` over `DataView`. Positions are u16, angles one
+byte, health a percentage byte. Each tick a client receives:
+
+- every player in view, in full;
+- static objects only when they enter (`staticAdds`) or leave (`staticRemoves`)
+  view, tracked per connection in `knownStatics`;
+- names only the first time a player comes into view.
+
+The client sends `Input` (move bits, aim byte, buttons) at most once per tick
+and only when it changed.
+
+### Client (`client/src`)
+
+- `state.ts`: snapshot buffer and interpolation. The client estimates the
+  server's clock and draws the world 100 ms in the past, blending between the
+  two snapshots around that moment, so 20 updates per second look smooth at
+  any frame rate. No prediction yet (the plan defers it).
+- `render/`: Canvas 2D. Resources are drawn procedurally in the concept art's
+  style and cached into offscreen canvases. Trees and bushes draw above
+  players, as in moomoo.
+- `hud.ts`: HTML overlay for menu, hotbar, materials, age bar, leaderboard and
+  minimap.
+
+## Milestones
+
+From the architecture plan:
+
+1. ✅ Skeleton: monorepo, strict TypeScript, Vite client, ws server
+2. ✅ Moving dots: fixed tick loop, input, snapshots, interpolation
+3. ✅ Binary protocol, with round-trip tests for every message
+4. ✅ A world: biomes, trees, bushes, stone, ores, collisions, camera, area of interest
+5. ✅ Gathering and combat: fists, tool tiers, health, apples, death and respawn
+6. Building: walls, spikes, windmills, traps with placement rules
+7. Progression: age-up choices, class tree, weapon upgrades, bows, poison
+8. Living world: animals, crops, settlements add-on
+9. Social: tribes, chat, deploy

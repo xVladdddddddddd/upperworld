@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { BinaryWriter } from "../src/binary.ts";
+import { MATERIAL_COUNT } from "../src/data/resources.ts";
+import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
+import {
+  ClientMsg, ServerMsg, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
+  encodeInput, encodeJoin, encodeLeaderboard, encodeResourceHit, encodeSelectItem, encodeSnapshot,
+  encodeStats, encodeWelcome,
+} from "../src/protocol.ts";
+
+const w = new BinaryWriter();
+const q = (a: number) => dequantizeAngle(quantizeAngle(a));
+
+describe("client messages", () => {
+  it("Join", () => {
+    expect(decodeClientMessage(encodeJoin(w, { name: "Vlad", skin: 3 }))).toEqual({ type: ClientMsg.Join, name: "Vlad", skin: 3 });
+  });
+
+  it("Join cuts long names to 16 characters", () => {
+    const m = decodeClientMessage(encodeJoin(w, { name: "x".repeat(40), skin: 0 }));
+    expect(m.type === ClientMsg.Join && m.name).toBe("x".repeat(16));
+  });
+
+  it("Input quantizes the aim to one byte", () => {
+    const m = decodeClientMessage(encodeInput(w, { move: 9, aim: 1.234, buttons: 1 }));
+    expect(m).toEqual({ type: ClientMsg.Input, move: 9, aim: q(1.234), buttons: 1 });
+    expect(Math.abs(q(1.234) - 1.234)).toBeLessThan((Math.PI * 2) / 256);
+  });
+
+  it("SelectItem", () => {
+    expect(decodeClientMessage(encodeSelectItem(w, { item: 1 }))).toEqual({ type: ClientMsg.SelectItem, item: 1 });
+  });
+
+  it("rejects unknown and truncated messages", () => {
+    expect(() => decodeClientMessage(new Uint8Array([99]))).toThrow();
+    expect(() => decodeClientMessage(new Uint8Array([ClientMsg.Input, 1]))).toThrow();
+  });
+});
+
+describe("server messages", () => {
+  it("Welcome", () => {
+    expect(decodeServerMessage(encodeWelcome(w, { playerId: 42, mapSize: 14400, tickRate: 20 })))
+      .toEqual({ type: ServerMsg.Welcome, playerId: 42, mapSize: 14400, tickRate: 20 });
+  });
+
+  it("Snapshot round-trips players, infos, adds and removes", () => {
+    const player = { id: 7, x: 1043.6, y: 877.2, angle: 2, hp: 37, maxHp: 100, weapon: 0, held: 1, flags: 1, name: "A", skin: 2 };
+    const res = { id: 300, kind: 5, x: 100, y: 14400, size: 55 };
+    const m = decodeServerMessage(encodeSnapshot(w, 123456, [player], [player], [res], [1, 2, 65535]));
+    expect(m).toEqual({
+      type: ServerMsg.Snapshot,
+      tick: 123456,
+      playerInfos: [{ id: 7, name: "A", skin: 2 }],
+      players: [{ id: 7, x: 1044, y: 877, angle: q(2), hpPercent: 37, weapon: 0, held: 1, flags: 1 }],
+      staticAdds: [res],
+      staticRemoves: [1, 2, 65535],
+    });
+  });
+
+  it("Snapshot clamps positions into the map", () => {
+    const p = { id: 1, x: -50, y: 99999, angle: 0, hp: 100, maxHp: 100, weapon: 0, held: 0, flags: 0 };
+    const m = decodeServerMessage(encodeSnapshot(w, 1, [], [p], [], []));
+    expect(m.type === ServerMsg.Snapshot && m.players[0]).toMatchObject({ x: 0, y: 14400 });
+  });
+
+  it("Stats", () => {
+    const materials = Array.from({ length: MATERIAL_COUNT }, (_, i) => i * 1000);
+    const m = { hp: 55, maxHp: 120, age: 9, xp: 1234, maxXp: 5000, kills: 3, materials };
+    expect(decodeServerMessage(encodeStats(w, m))).toEqual({ type: ServerMsg.Stats, ...m });
+  });
+
+  it("ResourceHit, DamageText, Died, Leaderboard", () => {
+    expect(decodeServerMessage(encodeResourceHit(w, { id: 9, angle: 1, blocked: true })))
+      .toEqual({ type: ServerMsg.ResourceHit, id: 9, angle: q(1), blocked: true });
+    expect(decodeServerMessage(encodeDamageText(w, { x: 10, y: 20, amount: -20 })))
+      .toEqual({ type: ServerMsg.DamageText, x: 10, y: 20, amount: -20 });
+    expect(decodeServerMessage(encodeDied(w, { killer: "a cactus" })))
+      .toEqual({ type: ServerMsg.Died, killer: "a cactus" });
+    const entries = [{ id: 1, name: "top", score: 999 }, { id: 2, name: "", score: 0 }];
+    expect(decodeServerMessage(encodeLeaderboard(w, entries))).toEqual({ type: ServerMsg.Leaderboard, entries });
+  });
+});

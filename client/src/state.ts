@@ -1,0 +1,171 @@
+// Everything the client knows about the world, plus the interpolation that
+// turns 20 snapshots per second into smooth motion.
+//
+// Timeline: the server stamps each snapshot with its tick. We estimate "what
+// tick is it on the server right now", then draw the world INTERP_DELAY_MS in
+// the past, blending between the two snapshots around that moment.
+
+import {
+  DT_MS, INTERP_DELAY_MS, MATERIAL_COUNT, PLAYER_MAX_HP, BASE_MAX_XP, PlayerFlag, lerp, lerpAngle,
+  type LeaderboardEntry, type PlayerState, type SnapshotMsg, type StatsMsg,
+} from "@upperworld/shared";
+
+export interface StaticObject {
+  id: number;
+  kind: number;
+  x: number;
+  y: number;
+  size: number;
+  /** Wiggle when hit: direction and the time it started (performance.now()). */
+  wiggleAngle: number;
+  wiggleStart: number;
+}
+
+/** A player as drawn this frame (interpolated). */
+export interface RenderPlayer {
+  id: number;
+  x: number;
+  y: number;
+  angle: number;
+  hpPercent: number;
+  weapon: number;
+  held: number;
+  name: string;
+  skin: number;
+  /** Server time (ms) of this player's most recent swing, and which hand. */
+  swingTime: number;
+  swingHand: number;
+}
+
+interface BufferedSnapshot {
+  tick: number;
+  players: Map<number, PlayerState>;
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  born: number;
+}
+
+const MAX_BUFFERED = 40;
+
+export class GameState {
+  myId: number | null = null;
+  alive = false;
+
+  private readonly snapshots: BufferedSnapshot[] = [];
+  private readonly infos = new Map<number, { name: string; skin: number }>();
+  private readonly swings = new Map<number, { time: number; hand: number }>();
+  readonly statics = new Map<number, StaticObject>();
+  readonly texts: FloatingText[] = [];
+
+  stats: StatsMsg = {
+    hp: PLAYER_MAX_HP, maxHp: PLAYER_MAX_HP, age: 1, xp: 0, maxXp: BASE_MAX_XP, kills: 0,
+    materials: new Array<number>(MATERIAL_COUNT).fill(0),
+  };
+  leaderboard: LeaderboardEntry[] = [];
+  /** Which hotbar slot the local player holds; mirrors the server's held item. */
+  held = 0;
+
+  /**
+   * performance.now() minus server time. Estimated from the earliest-arriving
+   * snapshots: a late packet only makes the sample bigger, so the minimum is
+   * the best guess. It is allowed to creep up slowly in case latency grows.
+   */
+  private clockOffset: number | null = null;
+
+  onSnapshot(s: SnapshotMsg): void {
+    const sample = performance.now() - s.tick * DT_MS;
+    if (this.clockOffset === null || sample < this.clockOffset) this.clockOffset = sample;
+    else this.clockOffset += (sample - this.clockOffset) * 0.002;
+
+    for (const info of s.playerInfos) this.infos.set(info.id, { name: info.name, skin: info.skin });
+
+    const players = new Map<number, PlayerState>();
+    for (const p of s.players) {
+      players.set(p.id, p);
+      if (p.flags & PlayerFlag.Swing) {
+        const prev = this.swings.get(p.id);
+        this.swings.set(p.id, { time: s.tick * DT_MS, hand: prev ? 1 - prev.hand : 0 });
+      }
+      if (p.id === this.myId) this.held = p.held;
+    }
+    this.snapshots.push({ tick: s.tick, players });
+    if (this.snapshots.length > MAX_BUFFERED) this.snapshots.shift();
+
+    for (const a of s.staticAdds) this.statics.set(a.id, { ...a, wiggleAngle: 0, wiggleStart: -1e9 });
+    for (const id of s.staticRemoves) this.statics.delete(id);
+  }
+
+  /** Server time we are drawing, in ms. */
+  renderTime(): number {
+    if (this.clockOffset === null) return 0;
+    return performance.now() - this.clockOffset - INTERP_DELAY_MS;
+  }
+
+  /** All players as they were at renderTime(), blended between snapshots. */
+  interpolatedPlayers(out: RenderPlayer[]): RenderPlayer[] {
+    out.length = 0;
+    const n = this.snapshots.length;
+    if (n === 0) return out;
+    const t = this.renderTime() / DT_MS; // in ticks, fractional
+
+    // Find a, b with a.tick <= t < b.tick. If we ran out of snapshots (lag),
+    // hold the newest rather than guessing where things went.
+    let a = this.snapshots[n - 1];
+    let b = a;
+    for (let i = n - 2; i >= 0; i--) {
+      if (this.snapshots[i].tick <= t) {
+        a = this.snapshots[i];
+        b = this.snapshots[i + 1];
+        break;
+      }
+      a = b = this.snapshots[i];
+    }
+    const span = b.tick - a.tick;
+    const f = span > 0 ? Math.min(1, Math.max(0, (t - a.tick) / span)) : 0;
+
+    for (const pb of b.players.values()) {
+      const pa = a.players.get(pb.id) ?? pb;
+      const info = this.infos.get(pb.id);
+      const swing = this.swings.get(pb.id);
+      out.push({
+        id: pb.id,
+        x: lerp(pa.x, pb.x, f),
+        y: lerp(pa.y, pb.y, f),
+        angle: lerpAngle(pa.angle, pb.angle, f),
+        hpPercent: pb.hpPercent,
+        weapon: pb.weapon,
+        held: pb.held,
+        name: info?.name ?? "",
+        skin: info?.skin ?? 0,
+        swingTime: swing?.time ?? -1e9,
+        swingHand: swing?.hand ?? 0,
+      });
+    }
+    return out;
+  }
+
+  /** Damage (white) or healing (green, negative amount) number. */
+  addDamageText(x: number, y: number, amount: number): void {
+    this.addText(x, y, String(Math.abs(amount)), amount < 0 ? "#8ecc51" : "#fff");
+  }
+
+  addText(x: number, y: number, text: string, color: string): void {
+    this.texts.push({ x, y, text, color, born: performance.now() });
+  }
+
+  /** Forget everything about the world, e.g. after the socket drops. */
+  reset(): void {
+    this.snapshots.length = 0;
+    this.statics.clear();
+    this.infos.clear();
+    this.swings.clear();
+    this.clockOffset = null;
+    this.myId = null;
+    this.alive = false;
+  }
+}

@@ -1,0 +1,34 @@
+// One browser tab. Messages from the socket only ever land here, in "pending"
+// fields; the World reads them at the start of the next tick. That is the
+// "inputs are queued, never applied directly" rule from the architecture plan,
+// and it means nothing changes the world halfway through a tick.
+
+import { MAP_SIZE, type InputMsg, type JoinMsg } from "@upperworld/shared";
+import type { Player } from "./entities.ts";
+
+export class Connection {
+  player: Player | null = null;
+
+  /** Set when the client asked to spawn; consumed next tick. */
+  pendingJoin: JoinMsg | null = null;
+  /** The most recent input. The server keeps using it until a new one arrives. */
+  input: InputMsg = { move: 0, aim: 0, buttons: 0 };
+  pendingSelect: number | null = null;
+
+  /** Where the camera is while no player is alive (start screen, after death). */
+  viewX = MAP_SIZE / 2;
+  viewY = MAP_SIZE / 2;
+
+  /**
+   * What this client currently knows about, mapping id -> last tick it was in
+   * view. Comparing against the current tick tells us what left view, so the
+   * server can send "add" and "remove" events instead of the whole world.
+   */
+  readonly knownPlayers = new Map<number, number>();
+  readonly knownStatics = new Map<number, number>();
+
+  constructor(
+    readonly send: (data: Uint8Array) => void,
+    readonly kick: (reason: string) => void,
+  ) {}
+}
