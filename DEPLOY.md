@@ -1,5 +1,9 @@
 # Putting the game online
 
+Just want friends to play from your own PC for now? See
+[HOSTING.md](HOSTING.md): `npm run host` and share the link. This page is
+for a server that stays online on its own.
+
 The game is one Node.js process. It runs the world at 20 ticks per second,
 serves the built client, and accepts WebSockets on `/ws`, all on one port.
 Putting it online therefore means: get a machine, run `npm run build` and

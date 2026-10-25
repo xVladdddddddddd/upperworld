@@ -29,9 +29,11 @@ npm test           # unit and gameplay tests (Vitest)
 npm run typecheck  # TypeScript strict mode, all three packages
 npm run build      # bundle the client into client/dist
 npm start          # one process serves client/dist and the game on :8081 (PORT to change)
+npm run host       # build, start, and put it online from this PC via a Cloudflare tunnel
 ```
 
-To put it online for friends, see [DEPLOY.md](DEPLOY.md).
+To play with friends from your own PC, see [HOSTING.md](HOSTING.md) (`npm run host`).
+To put it on a server that is always online, see [DEPLOY.md](DEPLOY.md).
 
 ## Controls
 
