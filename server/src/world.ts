@@ -99,6 +99,7 @@ export class World {
       p.move = conn.input.move;
       p.angle = conn.input.aim;
       p.attacking = (conn.input.buttons & Button.Attack) !== 0;
+      p.autoAttack = (conn.input.buttons & Button.AutoAttack) !== 0;
       if (conn.pendingSelect !== null) {
         const item = conn.pendingSelect;
         // Moomoo's Q: pressing the food key again puts it away.
@@ -246,12 +247,13 @@ export class World {
   private combat(): void {
     for (const p of this.players.values()) {
       if (p.reloadTicks > 0) p.reloadTicks--;
-      if (!p.attacking || p.hp <= 0) continue;
-      if (p.held === HeldItem.Apple) {
+      if (p.hp <= 0) continue;
+      if (p.held === HeldItem.Weapon) {
+        if ((p.attacking || p.autoAttack) && p.reloadTicks === 0) this.swing(p);
+      } else if (p.held === HeldItem.Apple && p.attacking) {
+        // Only a real click eats; auto-attack never uses items.
         this.eat(p);
-        continue;
       }
-      if (p.reloadTicks === 0) this.swing(p);
     }
   }
 

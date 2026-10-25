@@ -16,9 +16,12 @@ export class Input {
   private mouseDown = false;
   private spaceDown = false;
   private aim = 0;
+  /** Moomoo's E: keep swinging without holding the button. */
+  autoAttack = false;
   /** Set by main.ts: whether gameplay keys should do anything (false while the menu is open). */
   enabled = false;
   onSelect: (item: number) => void = () => {};
+  onAutoAttackChange: (on: boolean) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -30,6 +33,9 @@ export class Input {
       } else if (e.code === "Space") {
         this.spaceDown = true;
         e.preventDefault();
+      } else if (!e.repeat && e.code === "KeyE") {
+        this.autoAttack = !this.autoAttack;
+        this.onAutoAttackChange(this.autoAttack);
       } else if (!e.repeat && e.code === "KeyQ") {
         this.onSelect(HeldItem.Apple);
       } else if (!e.repeat && e.code === "Digit1") {
@@ -70,7 +76,7 @@ export class Input {
     return {
       move: this.move,
       aim: this.aim,
-      buttons: this.mouseDown || this.spaceDown ? Button.Attack : 0,
+      buttons: (this.mouseDown || this.spaceDown ? Button.Attack : 0) | (this.autoAttack ? Button.AutoAttack : 0),
     };
   }
 }

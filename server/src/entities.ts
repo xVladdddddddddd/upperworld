@@ -32,6 +32,7 @@ export class Player {
   // Latest input, copied from the connection at the start of each tick
   move = 0;
   attacking = false;
+  autoAttack = false;
 
   // Combat
   hp = PLAYER_MAX_HP;

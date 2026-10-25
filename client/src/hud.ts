@@ -23,6 +23,7 @@ export class Hud {
   private readonly ageText = $("age-text");
   private readonly leaderboardList = $("leaderboard-list");
   private readonly hotbar = $("hotbar");
+  private readonly autoAttack = $("auto-attack");
   private readonly minimap = $<HTMLCanvasElement>("minimap");
   private readonly minimapBg: HTMLCanvasElement;
   private skin = 0;
@@ -111,6 +112,10 @@ export class Hud {
     this.materials.innerHTML = rows.join("");
     this.ageText.textContent = `Age ${s.age}`;
     this.ageFill.style.width = `${(s.xp / s.maxXp) * 100}%`;
+  }
+
+  setAutoAttack(on: boolean): void {
+    this.autoAttack.classList.toggle("hidden", !on);
   }
 
   updateHeld(held: number): void {

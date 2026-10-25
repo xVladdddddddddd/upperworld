@@ -29,7 +29,8 @@ npm start          # one process serves client/dist and the game on :8081 (PORT 
 
 ## Controls
 
-WASD or arrows to move, mouse to aim, left click or space to hit, Q (or 2) to
+WASD or arrows to move, mouse to aim, left click or space to hit, E to toggle
+auto attack (weapons only, as in moomoo), Q (or 2) to
 hold an apple and click to eat it, 1 for your weapon.
 
 ## How the code is organised
