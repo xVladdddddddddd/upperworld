@@ -139,9 +139,7 @@ export class Player {
   readonly materials = new Array<number>(MATERIAL_COUNT).fill(0);
   /** Hotbar items, at most one per item group. */
   readonly items: ItemIdT[] = [...STARTING_ITEMS];
-  /** Ore mined this life, by Material; unlocks weapon skins. */
-  readonly mined = new Array<number>(MATERIAL_COUNT).fill(0);
-  /** Best unlocked WeaponSkin. */
+  /** Ore skin forged at the anvil (WeaponSkin). */
   weaponSkin = 0;
   /** Age-ups not yet spent on a card, and the age whose cards come next. */
   upgradePoints = 0;

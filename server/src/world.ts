@@ -20,7 +20,7 @@ import {
 import type { Connection } from "./connection.ts";
 import { Animal, Player, Projectile, Resource, Structure, type StaticEntity } from "./entities.ts";
 import { SpatialGrid } from "./grid.ts";
-import { chooseUpgrade, grantAgeUp, hasSecondary, reloadTicks, updateWeaponSkin, upgradeOptions } from "./progression.ts";
+import { chooseUpgrade, forgeAtAnvil, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
 import { generateResources } from "./worldgen.ts";
 
 /** Grid cell size: about four player diameters (see "Spatial partitioning" in the plan). */
@@ -1013,6 +1013,11 @@ export class World {
         const st = s as Structure;
         if (st.def.farm) {
           blocked = !this.harvest(p, st);
+        } else if (st.def.anvil && this.isAlly(st.ownerId, p)) {
+          // Your (or a tribemate's) anvil forges instead of taking damage.
+          const problem = forgeAtAnvil(p);
+          if (problem) this.notice(p, problem);
+          blocked = problem !== null;
         } else if (st.def.gathers !== undefined) {
           blocked = w.gather === 0;
           if (!blocked) this.gather(p, st.def.gathers, w.gather, 4);
@@ -1065,8 +1070,6 @@ export class World {
 
   private gather(p: Player, material: number, amount: number, xpPerUnit: number): void {
     p.materials[material] += amount;
-    p.mined[material] += amount;
-    updateWeaponSkin(p);
     this.addXp(p, xpPerUnit * amount);
     p.statsDirty = true;
   }
@@ -1260,7 +1263,7 @@ export class World {
           hp: Math.max(0, p.hp), maxHp: p.maxHp, age: p.age, xp: p.xp, maxXp: p.maxXp,
           kills: p.kills, materials: p.materials, items: p.items,
           primary: p.primary, secondary: p.secondary, cls: p.cls, placed: this.placedCounts(p.id),
-          weaponSkin: p.weaponSkin, mined: p.mined,
+          weaponSkin: p.weaponSkin,
         }));
       }
       if (p && p.upgradesDirty) {

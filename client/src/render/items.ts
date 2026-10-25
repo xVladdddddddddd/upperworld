@@ -232,6 +232,22 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: number, s: number,
       }
       return ctx.stroke();
     }
+    case ItemId.Anvil: {
+      // An iron anvil on a tree stump, horn pointing forward.
+      circle(ctx, s * 0.95, WOOD, s * 0.09);
+      circle(ctx, s * 0.6, WOOD_LIGHT, 0);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.6, -s * 0.42);
+      ctx.lineTo(s * 0.3, -s * 0.42);
+      ctx.quadraticCurveTo(s * 0.75, -s * 0.3, s * 0.95, 0);
+      ctx.quadraticCurveTo(s * 0.75, s * 0.3, s * 0.3, s * 0.42);
+      ctx.lineTo(-s * 0.6, s * 0.42);
+      ctx.closePath();
+      fillStroke(ctx, "#5a5d61", s * 0.09);
+      roundRect(ctx, -s * 0.48, -s * 0.28, s * 0.7, s * 0.56, s * 0.06);
+      fillStroke(ctx, "#7d8287", 0);
+      return;
+    }
   }
 }
 

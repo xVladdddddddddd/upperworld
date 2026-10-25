@@ -3,7 +3,7 @@
 
 import {
   GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON, SKIN_COLORS,
-  SKINS, WEAPONS, biomeAt, classCard, isBuilding, isClassCard,
+  ItemId, SKINS, WEAPONS, biomeAt, nextSkin, classCard, isBuilding, isClassCard,
   type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
 import { GROUND_COLORS } from "./render/colors.ts";
@@ -180,11 +180,12 @@ export class Hud {
       line("tip-name", skin.name ? `${skin.name} ${w.name.toLowerCase()}` : w.name);
       const dmg = Math.round(w.damage * skin.damageMult);
       line("tip-desc", `${dmg} damage` + (w.cost.length ? `, ${costText(w.cost)} per shot` : `, mines tier ${w.toolTier}`));
-      // Progress toward the next ore skin.
-      const next = SKINS.find((k, i) => i > s.weaponSkin && k.mined > 0);
-      if (next) {
-        const have = Math.min(next.mined, s.mined[next.material] ?? 0);
-        line("tip-count", `${next.name} skin: mine ${have} / ${next.mined} ${MATERIAL_NAMES[next.material].toLowerCase()}`);
+      // What the anvil forges next, and how much of its ore you hold.
+      const next = nextSkin(s.weaponSkin);
+      if (next !== null && s.items.includes(ItemId.Anvil)) {
+        const k = SKINS[next];
+        const have = Math.min(k.cost, s.materials[k.material] ?? 0);
+        line("tip-count", `Anvil: ${k.name} for ${have} / ${k.cost} ${MATERIAL_NAMES[k.material].toLowerCase()}`);
       }
     } else {
       const def = ITEMS[slot];

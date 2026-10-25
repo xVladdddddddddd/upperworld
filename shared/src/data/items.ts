@@ -34,6 +34,7 @@ export const ItemId = {
   Turret: 21,
   Platform: 22,
   FarmPlot: 23,
+  Anvil: 24,
 } as const;
 export type ItemIdT = (typeof ItemId)[keyof typeof ItemId];
 
@@ -58,13 +59,14 @@ export const ItemGroup = {
   Turret: 12,
   Platform: 13,
   Farm: 14,
+  Anvil: 15,
 } as const;
 
 /** Moomoo's per-player limits for each building group. */
-export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1, 2, 12, 6];
+export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1, 2, 12, 6, 1];
 export const GROUP_NAMES: readonly string[] = [
   "Food", "Wall", "Spike", "Windmill", "Mine", "Sapling", "Trap", "Boost pad",
-  "Healing pad", "Blocker", "Teleporter", "Spawn pad", "Turret", "Platform", "Farm plot",
+  "Healing pad", "Blocker", "Teleporter", "Spawn pad", "Turret", "Platform", "Farm plot", "Anvil",
 ];
 
 export interface Cost { readonly material: MaterialId; readonly amount: number }
@@ -123,11 +125,13 @@ export interface ItemDef {
   readonly farm?: { readonly stages: number; readonly stageSeconds: number; readonly food: number; readonly xp: number };
   /** Standing on it lets your arrows fly over buildings. */
   readonly platform?: boolean;
+  /** Hitting your own forges your weapon's next ore skin (skins.ts); enemies just damage it. */
+  readonly anvil?: boolean;
   /** Purely visual rotation speed in radians per second. */
   readonly spin?: number;
 }
 
-const W = Material.Wood, F = Material.Food, S = Material.Stone;
+const W = Material.Wood, F = Material.Food, S = Material.Stone, I = Material.Iron;
 const c = (...pairs: [MaterialId, number][]): Cost[] => pairs.map(([material, amount]) => ({ material, amount }));
 
 /** Indexed by ItemId. */
@@ -163,6 +167,8 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Turret", description: "Shoots nearby enemies; burns 1 coal per shot", group: ItemGroup.Turret, age: 7, cost: c([W, 200], [S, 150]), scale: 43, colliderScale: 1, hp: 800, turret: { range: 700, reloadMs: 2200, damage: 25, ammo: { material: Material.Coal, amount: 1 } } },
   { name: "Platform", description: "Stand on it to shoot over walls", group: ItemGroup.Platform, age: 7, cost: c([W, 20]), scale: 43, colliderScale: 0, hp: 300, platform: true },
   { name: "Farm plot", description: "Grows 60 food every 2 minutes; hit it when ripe", group: ItemGroup.Farm, age: 5, cost: c([W, 40], [F, 20]), scale: 50, colliderScale: 0, hp: 0, farm: { stages: 3, stageSeconds: 40, food: 60, xp: 60 } },
+  // Age 11 had no cards, and it has no "pre", so every player is offered it whatever they picked before.
+  { name: "Anvil", description: "Hit it to forge your weapon into the next ore", group: ItemGroup.Anvil, age: 11, cost: c([W, 50], [S, 100], [I, 10]), scale: 45, colliderScale: 1, hp: 600, anvil: true },
 ];
 
 /** What every new player starts with (moomoo's age 1 kit). */

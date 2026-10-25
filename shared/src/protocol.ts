@@ -172,8 +172,6 @@ export interface StatsMsg {
   /** How many buildings of each ItemGroup you have placed, for "3 / 30" on hover. */
   placed: number[];
   weaponSkin: number;
-  /** Ore mined this life, indexed by Material, for skin progress on hover. */
-  mined: number[];
 }
 
 export interface StaticHitMsg { id: number; angle: number; blocked: boolean }
@@ -252,7 +250,6 @@ export function encodeStats(w: BinaryWriter, m: StatsMsg): Uint8Array {
   w.u8(m.primary).u8(m.secondary).u8(m.cls).u8(m.placed.length);
   for (const n of m.placed) w.u8(n);
   w.u8(m.weaponSkin);
-  for (let i = 0; i < MATERIAL_COUNT; i++) w.u32(Math.floor(m.mined[i] ?? 0));
   return w.finish();
 }
 
@@ -345,9 +342,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       const placed: number[] = [];
       for (let n = r.u8(); n > 0; n--) placed.push(r.u8());
       const weaponSkin = r.u8();
-      const mined: number[] = [];
-      for (let i = 0; i < MATERIAL_COUNT; i++) mined.push(r.u32());
-      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed, weaponSkin, mined };
+      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed, weaponSkin };
     }
     case ServerMsg.StaticHit:
       return { type, id: r.u16(), angle: dequantizeAngle(r.u8()), blocked: r.u8() === 1 };

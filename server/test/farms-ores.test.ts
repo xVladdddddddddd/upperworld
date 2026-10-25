@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, ITEMS, ItemId, Material, PLAYER_RADIUS, ResourceKind, SKINS, STRUCTURE_KIND_BASE, ServerMsg,
+  Button, ITEMS, ItemId, Material, SKINS, STRUCTURE_KIND_BASE, ServerMsg,
   TICK_RATE, WeaponId, WeaponSkin,
 } from "@upperworld/shared";
 import { World } from "../src/world.ts";
@@ -56,32 +56,76 @@ describe("farm plots", () => {
   });
 });
 
-describe("ore weapon skins", () => {
-  it("unlock by mining and raise damage", () => {
+/** Places an anvil straight ahead (aim 0) and returns it. */
+function placeAnvil(world: World, c: ReturnType<typeof connect>) {
+  c.player.materials[Material.Iron] = 1000;
+  c.player.items.push(ItemId.Anvil);
+  c.conn.pendingSelect = ItemId.Anvil;
+  c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+  world.tick();
+  c.conn.input = { move: 0, aim: 0, buttons: 0 };
+  world.tick();
+  return [...world.structures.values()].find((s) => s.item === ItemId.Anvil)!;
+}
+
+/** One swing at aim 0, then let go. */
+function hit(world: World, c: ReturnType<typeof connect>) {
+  c.player.reloadPrimary = 0;
+  c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+  world.tick();
+  c.conn.input = { move: 0, aim: 0, buttons: 0 };
+  world.tick();
+}
+
+describe("anvil and ore weapon skins", () => {
+  it("is an age 11 card offered to everyone, whatever they picked before", () => {
+    expect(ITEMS[ItemId.Anvil].age).toBe(11);
+    expect(ITEMS[ItemId.Anvil].pre).toBeUndefined();
+    expect(ITEMS.filter((d) => d.age === 11)).toHaveLength(1);
+  });
+
+  it("hitting your anvil forges the next ore stage and pays its ore, one stage at a time", () => {
+    const { world, c } = setup();
+    const anvil = placeAnvil(world, c);
+    c.player.materials[Material.Silver] = SKINS[WeaponSkin.Silver].cost;
+    c.player.materials[Material.Sapphire] = 1000;
+    hit(world, c);
+    expect(c.player.weaponSkin).toBe(WeaponSkin.Silver);
+    expect(c.player.materials[Material.Silver]).toBe(0);
+    expect(anvil.hp).toBe(ITEMS[ItemId.Anvil].hp); // yours: no damage
+    hit(world, c);
+    expect(c.player.weaponSkin).toBe(WeaponSkin.Sapphire);
+    hit(world, c); // no ruby
+    expect(c.player.weaponSkin).toBe(WeaponSkin.Sapphire);
+    expect(c.received.some((m) => m.type === ServerMsg.Notice && m.text === "Ruby needs 100 ruby")).toBe(true);
+  });
+
+  it("forged skins raise damage", () => {
     const { world, c, x, y } = setup();
     c.player.primary = WeaponId.Katana;
-    c.player.mined[Material.Diamond] = SKINS[WeaponSkin.Diamond].mined - 1;
-    const diamond = world.resources.find((r) => r.kind === ResourceKind.DiamondOre)!;
-    c.player.x = diamond.x - diamond.radius - PLAYER_RADIUS - 5;
-    c.player.y = diamond.y;
-    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
-    world.tick();
-    expect(c.player.weaponSkin).toBe(WeaponSkin.Diamond);
-
-    // A hit on another player now does 12% more.
+    c.player.weaponSkin = WeaponSkin.Diamond;
     const victim = connect(world, "victim");
-    c.player.x = x;
-    c.player.y = y;
     victim.player.x = x + 100;
     victim.player.y = y;
-    c.player.reloadPrimary = 0;
-    world.tick();
+    hit(world, c);
     expect(100 - victim.player.hp).toBeCloseTo(40 * 1.12);
+  });
+
+  it("an enemy's anvil is just a building to break", () => {
+    const { world, c, x, y } = setup();
+    const anvil = placeAnvil(world, c);
+    const enemy = connect(world, "enemy");
+    enemy.player.x = x;
+    enemy.player.y = y;
+    c.player.x -= 1000;
+    enemy.player.materials[Material.Silver] = 1000;
+    hit(world, enemy);
+    expect(enemy.player.weaponSkin).toBe(0);
+    expect(anvil.hp).toBeLessThan(ITEMS[ItemId.Anvil].hp!);
   });
 
   it("ruby makes hits bleed", () => {
     const { world, c, x, y } = setup();
-    c.player.mined[Material.Ruby] = 1000;
     c.player.weaponSkin = WeaponSkin.Ruby;
     const victim = connect(world, "victim");
     victim.player.x = x + 80;
@@ -89,15 +133,6 @@ describe("ore weapon skins", () => {
     c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
     world.tick();
     expect(victim.player.poisonTicks).toBeGreaterThan(0);
-  });
-
-  it("send the skin and mining progress to the player", () => {
-    const { world, c } = setup();
-    c.player.mined[Material.Silver] = 42;
-    c.player.statsDirty = true;
-    world.tick();
-    const stats = c.received.filter((m) => m.type === ServerMsg.Stats).at(-1);
-    expect(stats?.type === ServerMsg.Stats && stats.mined[Material.Silver]).toBe(42);
   });
 });
 

@@ -6,7 +6,7 @@
 
 import {
   CLASS_CARDS, CLASS_CARD_BASE, CLASSES, HELD_WEAPON, ITEMS, LAST_CARD_AGE, NO_WEAPON, PLAYER_MAX_HP,
-  SKINS, WEAPONS, classCard, isClassCard,
+  MATERIAL_NAMES, SKINS, WEAPONS, classCard, isClassCard, nextSkin,
   type ItemIdT, type WeaponIdT,
 } from "@upperworld/shared";
 import type { Player } from "./entities.ts";
@@ -94,16 +94,21 @@ export function reloadTicks(p: Player, weapon: WeaponIdT | number, dtMs: number)
   return Math.max(1, Math.round(ms / dtMs));
 }
 
-/** After mining: the best skin whose ore target is met. */
-export function updateWeaponSkin(p: Player): void {
-  let best = 0;
-  SKINS.forEach((skin, i) => {
-    if (i > 0 && p.mined[skin.material] >= skin.mined) best = i;
-  });
-  if (best !== p.weaponSkin) {
-    p.weaponSkin = best;
-    p.statsDirty = true;
+/**
+ * Hitting your anvil: pays the next stage's ore and forges it. Returns what
+ * to tell the player when it can't (last stage, or not enough ore).
+ */
+export function forgeAtAnvil(p: Player): string | null {
+  const next = nextSkin(p.weaponSkin);
+  if (next === null) return "Your weapons are already the best ore";
+  const skin = SKINS[next];
+  if (p.materials[skin.material] < skin.cost) {
+    return `${skin.name} needs ${skin.cost} ${MATERIAL_NAMES[skin.material].toLowerCase()}`;
   }
+  p.materials[skin.material] -= skin.cost;
+  p.weaponSkin = next;
+  p.statsDirty = true;
+  return null;
 }
 
 export function hasSecondary(p: Player): boolean {

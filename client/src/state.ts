@@ -103,7 +103,7 @@ export class GameState {
     items: [...STARTING_ITEMS],
     primary: WeaponId.Fists, secondary: NO_WEAPON, cls: ClassId.None,
     placed: new Array<number>(GROUP_LIMITS.length).fill(0),
-    weaponSkin: 0, mined: new Array<number>(MATERIAL_COUNT).fill(0),
+    weaponSkin: 0,
   };
   upgrades: UpgradesMsg = { points: 0, options: [] };
   leaderboard: LeaderboardEntry[] = [];

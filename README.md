@@ -112,6 +112,6 @@ From the architecture plan:
 7. ✅ Progression: class tree (ages 3, 6, 10, 16, 22) with perks and helmets, all twelve weapons, bows and projectiles, poison, turrets, platforms
 8. Living world, in three parts:
    - 8a ✅ Animals: nine kinds across the biomes, AI, food drops, F to lead
-   - 8b ✅ Farm plots, ore weapon skins, coal for turrets and power mills, gems on the leaderboard
+   - 8b ✅ Farm plots, ore weapon skins forged at an age 11 anvil, coal for turrets and power mills, gems on the leaderboard
    - 8c Settlement add-on
 9. Social: tribes, chat, deploy
