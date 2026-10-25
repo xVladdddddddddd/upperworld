@@ -3,7 +3,7 @@ import { BinaryWriter } from "../src/binary.ts";
 import { MATERIAL_COUNT } from "../src/data/resources.ts";
 import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
 import {
-  HatAction, encodeHat, encodeHats, ChestAction, ClientMsg, TribeAction, encodeTribe, encodeChat, encodeTribes, encodeTribeRequest, encodeChatLine, encodeAllies, EMPTY_SLOT, ServerMsg, encodeChest, encodeChestView, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
+  HatAction, encodeHat, encodeHats, ChestAction, ClientMsg, TribeAction, encodeTribe, encodeChat, encodeTribes, encodeTribeRequest, encodeChatLine, encodeAllies, encodeMapInfo, EMPTY_SLOT, ServerMsg, encodeChest, encodeChestView, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
   encodeChooseUpgrade, encodeInput, encodeLead, encodePlaceSegment, encodeRoomAdd, encodeRoomRemove, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, NO_STATIC, encodeStats, encodeUpgrades, encodeWelcome,
 } from "../src/protocol.ts";
@@ -118,6 +118,8 @@ describe("server messages", () => {
     expect(decodeServerMessage(encodeTribeRequest(w, { id: 9, name: "Ana" }))).toEqual({ type: ServerMsg.TribeRequest, id: 9, name: "Ana" });
     expect(decodeServerMessage(encodeChatLine(w, { id: 9, text: "hi" }))).toEqual({ type: ServerMsg.Chat, id: 9, text: "hi" });
     expect(decodeServerMessage(encodeAllies(w, [100, 200, 300, 400]))).toEqual({ type: ServerMsg.Allies, points: [100, 200, 300, 400] });
+    expect(decodeServerMessage(encodeMapInfo(w, { coast: [100, 200, 14000, 300, 7000, 9000] }))).toEqual({ type: ServerMsg.MapInfo, coast: [100, 200, 14000, 300, 7000, 9000] });
+    expect(decodeServerMessage(encodeMapInfo(w, { coast: [] }))).toEqual({ type: ServerMsg.MapInfo, coast: [] });
     expect(decodeServerMessage(encodeHats(w, { equipped: 22, owned: [1, 2, 22] }))).toEqual({ type: ServerMsg.Hats, equipped: 22, owned: [1, 2, 22] });
   });
 

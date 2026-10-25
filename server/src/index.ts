@@ -2,15 +2,16 @@
 // endpoint at /ws for the game. In development Vite serves the client instead
 // and forwards /ws here (see client/vite.config.ts).
 
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { ClientMsg, decodeClientMessage } from "@upperworld/shared";
+import { ClientMsg, decodeClientMessage, type MapDef } from "@upperworld/shared";
 import { Connection } from "./connection.ts";
 import { startLoop } from "./loop.ts";
 import { World } from "./world.ts";
+import { mapPreview } from "./mappreview.ts";
 
 const PORT = Number(process.env.PORT ?? 8081);
 /** Moomoo servers held about 40 to 50 players; more than this are turned away. */
@@ -18,6 +19,7 @@ const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 50);
 /** How often to ping each socket; one that doesn't answer by the next ping is dropped. */
 const HEARTBEAT_MS = 30_000;
 const CLIENT_DIR = resolve(fileURLToPath(import.meta.url), "../../../client/dist");
+const MAPS_DIR = resolve(fileURLToPath(import.meta.url), "../../../maps");
 
 /** Anti-flood: more messages than this in one second gets the client kicked. */
 const MAX_MESSAGES_PER_SECOND = 60;
@@ -40,7 +42,12 @@ const http = createServer((req, res) => {
   // For uptime monitors and hosting health checks.
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ ok: true, players: world.players.size, connections: world.connections.size, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
+      .end(JSON.stringify({ ok: true, players: humans(), map: map?.name ?? null, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
+    return;
+  }
+  // The map preview page (preview.html) draws whatever this returns.
+  if (req.url === "/map.json") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-cache" }).end(JSON.stringify(mapPreview(world)));
     return;
   }
   let file: string;
@@ -71,14 +78,30 @@ const http = createServer((req, res) => {
 
 // `--sandbox` (npm run dev:sandbox) starts a testing server; see WorldOptions.
 const sandbox = process.argv.includes("--sandbox");
-const world = new World({ sandbox });
+
+// `--map island` (or MAP=island) plays maps/island.ts instead of moomoo's map.
+const mapArg = process.argv.indexOf("--map");
+const mapName = mapArg >= 0 ? process.argv[mapArg + 1] : process.env.MAP;
+let map: MapDef | undefined;
+if (mapName) {
+  const file = resolve(MAPS_DIR, `${mapName}.ts`);
+  if (!existsSync(file)) {
+    const known = readdirSync(MAPS_DIR).filter((f) => f.endsWith(".ts")).map((f) => f.slice(0, -3));
+    console.error(`No map called "${mapName}". Maps in maps/: ${known.join(", ")}`);
+    process.exit(1);
+  }
+  map = (await import(pathToFileURL(file).href)).default as MapDef;
+}
+const world = new World({ sandbox, map });
+/** Real people connected (map NPCs are connections too, but don't count). */
+const humans = () => [...world.connections].filter((c) => !c.isNpc).length;
 const wss = new WebSocketServer({ server: http, path: "/ws", maxPayload: 1024 });
 
 /** Sockets that answered the last ping; see the heartbeat below. */
 const alive = new WeakSet<WebSocket>();
 
 wss.on("connection", (ws: WebSocket) => {
-  if (world.connections.size >= MAX_PLAYERS) {
+  if (humans() >= MAX_PLAYERS) {
     ws.close(1013, "server full");
     return;
   }
@@ -171,7 +194,8 @@ const heartbeat = setInterval(() => {
 
 startLoop(() => world.tick());
 http.listen(PORT, () => {
-  console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources${sandbox ? ", sandbox mode" : ""})`);
+  const extra = [sandbox ? "sandbox mode" : "", map ? `map "${map.name}", ${map.npcs?.length ?? 0} NPCs` : ""].filter(Boolean).join(", ");
+  console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources${extra ? ", " + extra : ""})`);
 });
 
 // Hosts stop a server with SIGTERM: close sockets cleanly, then exit.

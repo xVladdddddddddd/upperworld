@@ -8,6 +8,8 @@ import type { Player } from "./entities.ts";
 
 export class Connection {
   player: Player | null = null;
+  /** A map NPC (npc.ts) rather than a browser tab. */
+  isNpc = false;
 
   /** Set when the client asked to spawn; consumed next tick. */
   pendingJoin: JoinMsg | null = null;

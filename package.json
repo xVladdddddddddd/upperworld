@@ -12,11 +12,12 @@
   "scripts": {
     "dev": "concurrently -n server,client -c yellow,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
     "dev:sandbox": "concurrently -n server,client -c yellow,cyan \"npm run dev:sandbox -w server\" \"npm run dev -w client\"",
+    "map": "node scripts/map.mjs",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
     "host": "node scripts/host.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p shared && tsc -p server && tsc -p client"
+    "typecheck": "tsc -p shared && tsc -p server && tsc -p client && tsc -p maps"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

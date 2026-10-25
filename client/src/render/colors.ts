@@ -13,3 +13,7 @@ export const GROUND_COLORS: Record<number, string> = {
   [Biome.Desert]: "#c9b765",
 };
 export const OUT_OF_MAP = "#2c3a28";
+/** Custom maps with a coast (render/coast.ts). */
+export const SEA = "#3f86c4";
+export const SHALLOWS = "rgba(120, 190, 230, 0.5)";
+export const BEACH = "#e6d39a";

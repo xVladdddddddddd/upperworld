@@ -13,7 +13,8 @@ import {
 } from "@upperworld/shared";
 import { inRoom, type GameState, type RenderAnimal, type RenderPlayer, type Room, type StaticObject } from "../state.ts";
 import { drawAnimal, drawAnimalHealth, drawLead } from "./animals.ts";
-import { GROUND_COLORS, OUT_OF_MAP } from "./colors.ts";
+import { GROUND_COLORS, OUT_OF_MAP, SEA } from "./colors.ts";
+import { drawSea } from "./coast.ts";
 import { drawNameAndHealth, drawPlayer } from "./player.ts";
 import { drawWindmillBlades, itemSprite } from "./items.ts";
 import { drawFloor, drawRoof, drawSegment, segmentPicker } from "./settlement.ts";
@@ -78,11 +79,13 @@ export class Renderer {
     const top = this.cameraY - halfH;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = OUT_OF_MAP;
+    // With a coast, everything past the map's edge is open sea too.
+    ctx.fillStyle = state.coast.length ? SEA : OUT_OF_MAP;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(this.scale, 0, 0, this.scale, -left * this.scale, -top * this.scale);
 
     this.drawGround(left, top, halfW * 2, halfH * 2);
+    drawSea(ctx, state.coast, left, top, halfW * 2, halfH * 2);
 
     // Sort statics into layers, skipping anything off screen.
     this.myId = state.myId;

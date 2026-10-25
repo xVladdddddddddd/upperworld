@@ -188,6 +188,11 @@ export class Player {
   regenTicks = 0;
   /** The pit trap holding this player, or 0. */
   trappedBy = 0;
+  /** Who hurt this player last (player id, 0 for none) and when (tick); NPCs use it to hit back. */
+  lastAttackerId = 0;
+  lastAttackedTick = -100000;
+  /** Driven by a map's NPC script rather than a person (kept off the leaderboard). */
+  npc = false;
 
   // Progression
   age = 1;

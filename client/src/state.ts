@@ -120,6 +120,8 @@ export class GameState {
   readonly chat = new Map<number, { text: string; until: number }>();
   /** Where your tribemates are, flat [x, y, ...], for the minimap. */
   allies: number[] = [];
+  /** The map's coastline, flat [x, y, ...]; empty on moomoo's map (no sea). */
+  coast: number[] = [];
 
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
@@ -296,6 +298,7 @@ export class GameState {
   reset(): void {
     this.chat.clear();
     this.allies = [];
+    this.coast = [];
     this.snapshots.length = 0;
     this.statics.clear();
     this.projectiles.clear();

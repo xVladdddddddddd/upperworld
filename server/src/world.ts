@@ -17,6 +17,7 @@ import {
   segmentDistance, settlementUnlocked, type ItemDef,
   ChestAction, EMPTY_SLOT, MATERIAL_COUNT, encodeChestView, type ChestMsg,
   HATS, HatAction, HatId, encodeHats, type HatMsg,
+  createRng, encodeMapInfo, type MapDef,
   MAX_CHAT_LENGTH, TribeAction, encodeAllies, encodeChatLine, encodeTribeRequest, encodeTribes, type TribeMsg,
 } from "@upperworld/shared";
 import { Tribes } from "./tribes.ts";
@@ -30,6 +31,8 @@ import { SpatialGrid } from "./grid.ts";
 import { chooseUpgrade, forgeAtAnvil, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
 import { Settlements } from "./settlement.ts";
 import { generateResources } from "./worldgen.ts";
+import { mapResources, onLand, placeMapBuildings, spotIn } from "./maploader.ts";
+import { Npcs } from "./npc.ts";
 
 /** Grid cell size: about four player diameters (see "Spatial partitioning" in the plan). */
 const CELL_SIZE = 280;
@@ -56,6 +59,10 @@ const FURNACE_FOOD_MULT = 1.2;
 const BOOST_DECAY = 0.85;
 /** Turret shots fly at moomoo's 1.5 units per ms. */
 const TURRET_SHOT_SPEED = 1500;
+/** Platforms placed in the river act as bridges (set false for moomoo's rule: the current still pushes). */
+const PLATFORM_BRIDGES = true;
+/** How far from the coastline the sea stops you (the client draws a beach there). */
+const COAST_MARGIN = 25;
 /** A killed animal comes back (somewhere else in its biome) after this long. */
 const ANIMAL_RESPAWN_TICKS = 30 * TICK_RATE;
 
@@ -69,6 +76,8 @@ export interface WorldOptions {
   sandbox?: boolean;
   /** Spawn animals (default true). Tests that want a quiet map turn them off. */
   animals?: boolean;
+  /** A custom map (maps/*.ts): coast, nature, buildings and NPCs. Leave out for moomoo's map. */
+  map?: MapDef;
 }
 
 /** One chat line per second, like moomoo's spam limit. */
@@ -135,10 +144,16 @@ export class World {
   private readonly padTick = new Map<number, number>();
 
   private readonly sandbox: boolean;
+  /** The custom map, or null for moomoo's square one. */
+  readonly map: MapDef | null;
+  /** The map's NPCs (npc.ts), or null when it has none. */
+  readonly npcs: Npcs | null = null;
 
-  constructor({ seed = 1337, sandbox = false, animals = true }: WorldOptions = {}) {
+  constructor({ seed, sandbox = false, animals = true, map }: WorldOptions = {}) {
+    seed ??= map?.seed ?? 1337;
     this.sandbox = sandbox;
-    this.resources = generateResources(seed);
+    this.map = map ?? null;
+    this.resources = map ? mapResources(map, seed) : generateResources(seed);
     for (const r of this.resources) {
       this.statics[r.id] = r;
       this.staticGrid.insert(r.id, r.x, r.y, r.size);
@@ -157,7 +172,13 @@ export class World {
       nearestPlayer: (x, y, range) => this.nearestPlayer(x, y, range),
       animalAttack: (a, t) => this.animalAttack(a, t),
     };
-    if (animals) {
+    if (animals && map?.animals) {
+      for (const a of map.animals) {
+        for (let i = 0; i < (a.count ?? 1); i++) {
+          this.spawnAnimal(a.kind, a.at[0] + (i ? (this.rand() - 0.5) * 160 : 0), a.at[1] + (i ? (this.rand() - 0.5) * 160 : 0));
+        }
+      }
+    } else if (animals) {
       ANIMALS.forEach((def, kind) => {
         let left = def.count;
         while (left > 0) {
@@ -167,6 +188,89 @@ export class World {
         }
       });
     }
+
+    if (map) {
+      if (map.npcs?.length) {
+        const npcRand = createRng(seed ^ 0x4e5043);
+        (this as { npcs: Npcs | null }).npcs = new Npcs({
+          get tickNo() { return world.tickNo; },
+          players: this.players,
+          tribes: this.tribes,
+          addConnection: (c) => this.addConnection(c),
+          allied: (a, b) => this.allied(a, b),
+          staticNear: (x, y, range) => this.staticNear(x, y, range),
+          toggleLeadNear: (p, x, y) => this.toggleLeadNear(p, x, y),
+        }, map.npcs, npcRand);
+      }
+      placeMapBuildings(map, {
+        addMapStructure: (item, x, y, angle, ownerId, seg, unbreakable) => this.addMapStructure(item, x, y, angle, ownerId, seg, unbreakable),
+        ownerId: (name) => this.npcs?.idOf(name),
+      });
+    }
+  }
+
+  /** On land: inside the map's coast, or anywhere on moomoo's map. */
+  onLand(x: number, y: number, margin = 0): boolean {
+    return onLand(this.map, x, y, margin);
+  }
+
+  /** A map building, placed as-is: no cost, no limits, no placement rules. */
+  private addMapStructure(item: ItemIdT, x: number, y: number, angle: number, ownerId: number,
+    seg: { a: number; b: number } | null, unbreakable: boolean): number {
+    const id = this.allocStaticId();
+    if (id < 0) throw new Error("map has too many buildings");
+    let s: Structure;
+    if (seg) {
+      const a = this.structures.get(seg.a)!, b = this.structures.get(seg.b)!;
+      s = new Structure(id, item, (a.x + b.x) / 2, (a.y + b.y) / 2, Math.atan2(b.y - a.y, b.x - a.x), ownerId, {
+        a: a.id, b: b.id, ax: a.x, ay: a.y, bx: b.x, by: b.y,
+      });
+    } else {
+      s = new Structure(id, item, x, y, angle, ownerId);
+    }
+    if (unbreakable && s.hp > 0) s.hp = Infinity;
+    this.statics[s.id] = s;
+    this.structures.set(s.id, s);
+    this.staticGrid.insert(s.id, s.x, s.y, s.gridRadius);
+    if (ownerId) {
+      const mine = this.owned.get(ownerId);
+      if (!mine) this.owned.set(ownerId, new Set([s]));
+      else mine.add(s);
+    }
+    this.settlements.add(s);
+    if (s.def.turret) this.turrets.add(s);
+    if (s.def.farm) this.farms.add(s);
+    if (s.def.pps) this.mills.add(s);
+    return id;
+  }
+
+  /** The resource or building nearest (x, y) within `range`, for NPCs that gather. */
+  private staticNear(x: number, y: number, range: number): { x: number; y: number; radius: number } | null {
+    this.nearby.length = 0;
+    this.staticGrid.query(x - range, y - range, x + range, y + range, this.nearby);
+    let best: StaticEntity | null = null;
+    let bestD = range;
+    for (const id of this.nearby) {
+      const s = this.statics[id]!;
+      if (s instanceof Structure && s.seg) continue;
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d < bestD) { best = s; bestD = d; }
+    }
+    return best ? { x: best.x, y: best.y, radius: best.radius > 0 ? best.radius : best.size * 0.6 } : null;
+  }
+
+  /** NPC `lead` step: let go of the animal on the lead, or take the one nearest (x, y). */
+  private toggleLeadNear(p: Player, x: number, y: number): void {
+    if (p.leading) return this.releaseLead(p);
+    let best: Animal | null = null;
+    let bestD = 300;
+    for (const a of this.animals.values()) {
+      const d = Math.hypot(a.x - x, a.y - y);
+      if (d < bestD && !a.leaderId && ANIMALS[a.kind].leadable) { best = a; bestD = d; }
+    }
+    if (!best) return;
+    best.leaderId = p.id;
+    p.leading = best.id;
   }
 
   // ------------------------------------------------------------------ animals
@@ -186,7 +290,7 @@ export class World {
     for (let attempt = 0; attempt < 300; attempt++) {
       const x = 300 + this.rand() * (MAP_SIZE - 600);
       const y = 300 + this.rand() * (MAP_SIZE - 600);
-      if (biomeAt(y) !== def.biome) continue;
+      if (biomeAt(y) !== def.biome || !this.onLand(x, y, def.radius + 40)) continue;
       const [minY, maxY] = homeBand(def.biome);
       if (y < minY + def.radius * 3 || y > maxY - def.radius * 3) continue;
       if (this.overlapsSolid(x, y, def.radius + 10) || this.nearestPlayer(x, y, 900)) continue;
@@ -277,7 +381,9 @@ export class World {
       if (a.trappedBy && !this.structures.has(a.trappedBy)) a.trappedBy = 0;
       thinkAnimal(a, this.animalWorld);
       if (a.trappedBy) a.vx = a.vy = 0;
+      const ox = a.x, oy = a.y;
       moveAnimal(a);
+      if (this.map?.coast) this.stayOnLand(a, ox, oy);
       const leader = a.leaderId ? this.players.get(a.leaderId) : undefined;
       if (leader && Math.hypot(leader.x - a.x, leader.y - a.y) > LEAD_BREAK) this.releaseLead(leader);
     }
@@ -362,6 +468,7 @@ export class World {
   addConnection(conn: Connection): void {
     conn.id = this.allocPlayerId();
     this.connections.add(conn);
+    conn.send(encodeMapInfo(this.writer, { coast: this.map?.coast?.flat() ?? [] }));
     for (const r of this.settlements.rooms.values()) conn.send(encodeRoomAdd(this.writer, r));
     conn.send(encodeTribes(this.writer, this.tribeInfos()));
   }
@@ -525,6 +632,7 @@ export class World {
 
   tick(): void {
     this.tickNo++;
+    this.npcs?.think();
     this.applyInputs();
     this.movePlayers();
     this.rebuildPlayerGrid();
@@ -604,6 +712,7 @@ export class World {
     const name = join.name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_NAME_LENGTH) || "unknown";
     const skin = clamp(join.skin | 0, 0, SKIN_COLORS.length - 1);
     const p = new Player(conn.id, name, skin);
+    p.npc = conn.isNpc;
     if (this.sandbox) {
       for (const m of [Material.Wood, Material.Food, Material.Stone, Material.Iron, Material.Coal]) p.materials[m] = 5000;
       p.materials[Material.Gold] = SANDBOX_GOLD;
@@ -626,10 +735,19 @@ export class World {
 
   /** A random spot with nothing solid on it; spawns stay in the grassland, as in moomoo. */
   private findFreeSpot(p: Player, grasslandOnly: boolean): void {
-    for (let attempt = 0; attempt < 50; attempt++) {
+    const area = this.map?.spawn;
+    if (area) {
+      const spot = spotIn(this.map, area, this.rand, (x, y) => !this.overlapsSolid(x, y, PLAYER_RADIUS + 20));
+      if (spot) {
+        [p.x, p.y] = spot;
+        return;
+      }
+    }
+    for (let attempt = 0; attempt < (this.map ? 300 : 50); attempt++) {
       const x = 400 + this.rand() * (MAP_SIZE - 800);
       const y = grasslandOnly ? 3000 + this.rand() * (MAP_SIZE - 6000) : 400 + this.rand() * (MAP_SIZE - 800);
       if (grasslandOnly ? biomeAt(y) !== Biome.Grassland : biomeAt(y) === Biome.River) continue;
+      if (!this.onLand(x, y, 100)) continue;
       if (!this.overlapsSolid(x, y, PLAYER_RADIUS + 20)) {
         p.x = x;
         p.y = y;
@@ -674,7 +792,9 @@ export class World {
       const hat = HATS[p.hat];
       let speed = PLAYER_SPEED * CLASSES[p.cls].speedMult * (hat.speedMult ?? 1);
       if (biome === Biome.Snow && !hat.coldImmune && !this.settlements.isWarm(p)) speed *= SNOW_SPEED_MULT;
-      if (biome === Biome.River && !hat.waterImmune) speed *= RIVER_SPEED_MULT;
+      // Platforms in the river work as bridges: no slowdown and no current.
+      const onBridge = PLATFORM_BRIDGES && this.tickNo - p.platformTick <= 1;
+      if (biome === Biome.River && !hat.waterImmune && !onBridge) speed *= RIVER_SPEED_MULT;
 
       // Ease toward the target velocity instead of snapping to it; this gives
       // moomoo's slight slide when you let go of a key.
@@ -682,14 +802,33 @@ export class World {
       p.vy += (dy * speed - p.vy) * PLAYER_ACCEL;
       if (p.trappedBy) p.vx = p.vy = p.boostX = p.boostY = 0;
 
+      const ox = p.x, oy = p.y;
       p.x += (p.vx + p.boostX) * DT;
       p.y += (p.vy + p.boostY) * DT;
       p.boostX *= BOOST_DECAY;
       p.boostY *= BOOST_DECAY;
-      if (biome === Biome.River && !p.trappedBy) p.x += RIVER_CURRENT * DT;
+      if (biome === Biome.River && !p.trappedBy && !onBridge) p.x += RIVER_CURRENT * DT;
 
       p.x = clamp(p.x, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
       p.y = clamp(p.y, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
+      if (this.map?.coast) this.stayOnLand(p, ox, oy);
+    }
+  }
+
+  /** The sea stops you like a wall: slide along the coast if one axis still works. */
+  private stayOnLand(m: { x: number; y: number; vx: number; vy: number }, ox: number, oy: number): void {
+    const ok = (x: number, y: number) => this.onLand(x, y, COAST_MARGIN);
+    if (ok(m.x, m.y)) return;
+    if (ok(m.x, oy)) {
+      m.y = oy;
+      m.vy = 0;
+    } else if (ok(ox, m.y)) {
+      m.x = ox;
+      m.vx = 0;
+    } else {
+      m.x = ox;
+      m.y = oy;
+      m.vx = m.vy = 0;
     }
   }
 
@@ -1417,6 +1556,10 @@ export class World {
     amount *= HATS[target.hat].damageTakenMult ?? 1;
     target.hp -= amount;
     target.lastHitBy = sourceName;
+    if (source && source !== target) {
+      target.lastAttackerId = source.id;
+      target.lastAttackedTick = this.tickNo;
+    }
     // Taking damage snaps the rope, so you can't steal animals mid-fight.
     if (target.leading) this.releaseLead(target);
     target.statsDirty = true;
@@ -1664,6 +1807,7 @@ export class World {
 
   private sendLeaderboard(): void {
     const top: LeaderboardEntry[] = [...this.players.values()]
+      .filter((p) => !p.npc)
       .sort((a, b) => b.score - a.score)
       .slice(0, 10)
       .map((p) => ({ id: p.id, name: p.name, score: p.score }));

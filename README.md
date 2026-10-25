@@ -22,11 +22,15 @@ Open http://localhost:5173 in two tabs to see two players.
 age-up card waiting to be picked) and 5000 wood, food, stone, iron and coal,
 and gives XP ten times faster, for trying buildings and age-ups quickly.
 
+`npm run map island` plays a custom map: an island with a walled city, a
+village and NPCs living their routines. Open http://localhost:5173/preview.html
+to see the whole map from above. To make your own maps, see [MAPS.md](MAPS.md).
+
 Other commands:
 
 ```sh
 npm test           # unit and gameplay tests (Vitest)
-npm run typecheck  # TypeScript strict mode, all three packages
+npm run typecheck  # TypeScript strict mode, all packages and the maps
 npm run build      # bundle the client into client/dist
 npm start          # one process serves client/dist and the game on :8081 (PORT to change)
 npm run host       # build, start, and put it online from this PC via a Cloudflare tunnel
