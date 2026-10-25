@@ -5,9 +5,9 @@
 // option `animals: false`) or reworked without touching the rest of the game.
 
 import {
-  ANIMALS, Behavior, Biome, DT, DT_MS, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, RIVER_CURRENT, RIVER_SPEED_MULT,
+  ANIMALS, Behavior, BossAction, Biome, DT, DT_MS, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, RIVER_CURRENT, RIVER_SPEED_MULT,
   SNOW_END, DESERT_START, TICK_RATE, biomeAt,
-  type AnimalKindT,
+  type AnimalKindT, type ChargeDef,
 } from "@upperworld/shared";
 import { Animal, AnimalState, type Player } from "./entities.ts";
 
@@ -25,6 +25,14 @@ export const LEAD_BREAK = 600;
 export const LEAD_REACH = 120;
 const TURN = 0.3;
 const ACCEL = 0.25;
+/** A charging boss swings round this much faster while it aims. */
+const AIM_TURN = 0.55;
+/** A leashed boss strolls back toward its spawn once it wanders this far away. */
+const HOME_WANDER = 250;
+/** Hits count toward fleeAfterHits only if they land within this window. */
+const HIT_WINDOW_TICKS = 2 * TICK_RATE;
+/** After a charge a boss walks at least this long before it can charge again. */
+const CHARGE_COOLDOWN_TICKS = TICK_RATE;
 
 export interface AnimalWorld {
   readonly tickNo: number;
@@ -58,10 +66,26 @@ export function createAnimal(id: number, kind: AnimalKindT, x: number, y: number
 }
 
 /** Called by the World when something hurt the animal. */
-export function onAnimalHurt(a: Animal, attacker: Player | null, fromX: number, fromY: number): void {
+export function onAnimalHurt(a: Animal, attacker: Player | null, fromX: number, fromY: number, tick: number): void {
   const def = ANIMALS[a.kind];
-  if (def.behavior === Behavior.Neutral || def.behavior === Behavior.Hostile) {
-    if (attacker) {
+  if (def.behavior === Behavior.Still) return;
+  if (def.fleeAfterHits && attacker) {
+    // Moomoo's MOOFIE: a quick flurry of hits sends it running.
+    if (tick - a.recentHitsTick > HIT_WINDOW_TICKS) {
+      a.recentHits = 0;
+      a.recentHitsTick = tick;
+    }
+    if (++a.recentHits >= def.fleeAfterHits) {
+      a.recentHits = 0;
+      a.state = AnimalState.Flee;
+      a.fleeX = fromX;
+      a.fleeY = fromY;
+      a.timer = FLEE_TICKS;
+      return;
+    }
+  }
+  if (def.behavior === Behavior.Neutral || def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger) {
+    if (attacker && !outsideLeash(a, attacker)) {
       a.state = AnimalState.Chase;
       a.targetId = attacker.id;
       a.timer = GRUDGE_TICKS;
@@ -79,6 +103,9 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
   const def = ANIMALS[a.kind];
   if (a.attackTicks > 0) a.attackTicks--;
   if (a.timer > 0) a.timer--;
+
+  if (def.behavior === Behavior.Still) return steer(a, a.angle, 0);
+  if (def.charge && a.action !== BossAction.None) return thinkCharge(a, w, def.charge);
 
   let speed = 0;
   let dir = a.angle;
@@ -98,13 +125,23 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
   } else if (a.state === AnimalState.Chase) {
     const t = w.players.get(a.targetId);
     const giveUp = def.behavior === Behavior.Neutral ? a.timer === 0 : !t || dist(a, t) > def.aggroRange * GIVE_UP_FACTOR;
-    if (!t || t.hp <= 0 || giveUp) {
+    if (t && (outsideLeash(a, t) || outsideLeash(a, a))) {
+      a.state = AnimalState.ReturnHome;
+      a.targetId = 0;
+    } else if (!t || t.hp <= 0 || giveUp) {
       startWander(a, w);
     } else {
       const d = dist(a, t);
       dir = Math.atan2(t.y - a.y, t.x - a.x);
       speed = def.runSpeed;
-      if (d < def.radius + PLAYER_RADIUS + 12) {
+      const touching = d < def.radius + PLAYER_RADIUS + 12;
+      // Up close it swipes with its horns; from a few steps away it charges.
+      if (def.charge && a.attackTicks === 0 && d < def.charge.range && d > def.radius + PLAYER_RADIUS + 60) {
+        // Plant the hooves and line up the charge.
+        a.action = BossAction.Aim;
+        a.actionTicks = ticks(def.charge.aimMs);
+        speed = 0;
+      } else if (touching) {
         speed = 0; // already touching: bite instead of pushing
         if (a.attackTicks === 0) {
           a.attackTicks = Math.round(def.attackMs / DT_MS);
@@ -118,22 +155,32 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
       dir = Math.atan2(a.y - a.fleeY, a.x - a.fleeX);
       speed = def.runSpeed;
     }
+  } else if (a.state === AnimalState.ReturnHome) {
+    // Walks back without looking at anyone, so you can't kite a boss across the map.
+    if (Math.hypot(a.homeX - a.x, a.homeY - a.y) < HOME_WANDER * 0.5) startWander(a, w);
+    else {
+      dir = Math.atan2(a.homeY - a.y, a.homeX - a.x);
+      speed = def.runSpeed;
+    }
   }
 
   if (!leader && a.state === AnimalState.Wander) {
-    if (def.behavior === Behavior.Hostile) {
+    if (def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger) {
       const p = w.nearestPlayer(a.x, a.y, def.aggroRange);
-      if (p) {
+      if (p && !outsideLeash(a, p)) {
         a.state = AnimalState.Chase;
         a.targetId = p.id;
       }
     } else if (def.behavior === Behavior.Skittish) {
       const p = w.nearestPlayer(a.x, a.y, SCARE_RANGE);
-      if (p) onAnimalHurt(a, null, p.x, p.y);
+      if (p) onAnimalHurt(a, null, p.x, p.y, w.tickNo);
     }
     if (a.state === AnimalState.Wander) {
       if (a.timer === 0) startWander(a, w);
-      if (a.y < a.minY || a.y > a.maxY) {
+      if (a.leash && Math.hypot(a.homeX - a.x, a.homeY - a.y) > HOME_WANDER) {
+        speed = def.walkSpeed;
+        dir = Math.atan2(a.homeY - a.y, a.homeX - a.x);
+      } else if (a.y < a.minY || a.y > a.maxY) {
         // Let go of the rope far from home: walk back.
         speed = def.walkSpeed;
         dir = a.y < a.minY ? Math.PI / 2 : -Math.PI / 2;
@@ -147,9 +194,78 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
     }
   }
 
+  steer(a, dir, speed);
+}
+
+/** Eases the velocity toward `speed` along `dir`, turning to face where it walks. */
+function steer(a: Animal, dir: number, speed: number): void {
   a.vx += (Math.cos(dir) * speed - a.vx) * ACCEL;
   a.vy += (Math.sin(dir) * speed - a.vy) * ACCEL;
   if (speed > 0) a.angle = turnToward(a.angle, dir, TURN);
+}
+
+/**
+ * A Charger mid-attack: aim, wind up, dash, then rest. The dash's hits and
+ * what stops it are the World's job (it knows what the boss ran into); it
+ * calls stunCharger when the boss rams something solid.
+ */
+function thinkCharge(a: Animal, w: AnimalWorld, c: ChargeDef): void {
+  const t = w.players.get(a.targetId);
+  if (a.actionTicks > 0) a.actionTicks--;
+  switch (a.action) {
+    case BossAction.Aim:
+      if (t && t.hp > 0) a.angle = turnToward(a.angle, Math.atan2(t.y - a.y, t.x - a.x), AIM_TURN);
+      steer(a, a.angle, 0);
+      if (a.actionTicks === 0) {
+        // The direction is locked here: during the wind-up you can step aside.
+        a.chargeAngle = t && t.hp > 0 ? Math.atan2(t.y - a.y, t.x - a.x) : a.angle;
+        a.action = BossAction.Windup;
+        a.actionTicks = ticks(c.windupMs);
+      }
+      return;
+    case BossAction.Windup:
+      a.angle = turnToward(a.angle, a.chargeAngle, AIM_TURN);
+      steer(a, a.angle, 0);
+      if (a.actionTicks === 0) {
+        a.action = BossAction.Dash;
+        a.actionTicks = ticks(c.dashMs);
+        a.dashHits.length = 0;
+      }
+      return;
+    case BossAction.Dash:
+      a.angle = a.chargeAngle;
+      a.vx = Math.cos(a.chargeAngle) * c.dashSpeed;
+      a.vy = Math.sin(a.chargeAngle) * c.dashSpeed;
+      if (a.actionTicks === 0) {
+        a.action = BossAction.Recover;
+        a.actionTicks = ticks(c.recoverMs);
+      }
+      return;
+    default: // Recover, Stunned
+      steer(a, a.angle, 0);
+      if (a.actionTicks === 0) {
+        a.action = BossAction.None;
+        a.attackTicks = CHARGE_COOLDOWN_TICKS;
+      }
+  }
+}
+
+/** The dash hit something it can't break: the boss stands dazed, open to a beating. */
+export function stunCharger(a: Animal): void {
+  const c = ANIMALS[a.kind].charge;
+  if (!c || a.action !== BossAction.Dash) return;
+  a.action = BossAction.Stunned;
+  a.actionTicks = ticks(c.stunMs);
+  a.vx = a.vy = 0;
+}
+
+/** `p` is further from the animal's spawn than its leash lets it chase. */
+function outsideLeash(a: Animal, p: { x: number; y: number }): boolean {
+  return a.leash > 0 && Math.hypot(p.x - a.homeX, p.y - a.homeY) > a.leash;
+}
+
+function ticks(ms: number): number {
+  return Math.max(1, Math.round(ms / DT_MS));
 }
 
 /** Integrates velocity. Water slows animals and carries them downstream, as it does players. */

@@ -2,7 +2,7 @@
 // HTML is easier than canvas for text and buttons, and the browser lays it out.
 
 import {
-  GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON, SKIN_COLORS,
+  ARENA, GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON, SKIN_COLORS,
   ItemId, SETTLEMENT_ITEMS, SKINS, WEAPONS, biomeAt, nextSkin, classCard, isBuilding, isClassCard, settlementUnlocked,
   type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
@@ -323,13 +323,13 @@ export class Hud {
     );
   }
 
-  /** A custom map's coastline: redraw the minimap with its sea. */
-  setCoast(coast: readonly number[]): void {
-    this.minimapBg = this.drawMinimapBackground(coast);
+  /** A custom map's coastline: redraw the minimap with its sea (and the boss arena, if this server has one). */
+  setCoast(coast: readonly number[], arena: boolean): void {
+    this.minimapBg = this.drawMinimapBackground(coast, arena);
   }
 
   /** The biome bands (and sea) never change, so draw them once and copy them each frame. */
-  private drawMinimapBackground(coast: readonly number[] = []): HTMLCanvasElement {
+  private drawMinimapBackground(coast: readonly number[] = [], arena = false): HTMLCanvasElement {
     const c = document.createElement("canvas");
     c.width = this.minimap.width;
     c.height = this.minimap.height;
@@ -342,6 +342,16 @@ export class Hud {
     const s = c.width / MAP_SIZE;
     ctx.scale(s, s);
     drawSea(ctx, coast, 0, 0, MAP_SIZE, MAP_SIZE, 300);
+    if (arena) {
+      // The Sun Pit: a dark ring where the bosses live.
+      ctx.beginPath();
+      ctx.arc(ARENA.x, ARENA.y, ARENA.radius, 0, Math.PI * 2);
+      ctx.lineWidth = 160;
+      ctx.strokeStyle = "rgba(61, 63, 66, 0.55)";
+      ctx.stroke();
+      ctx.fillStyle = "rgba(204, 81, 81, 0.6)";
+      ctx.fill();
+    }
     return c;
   }
 

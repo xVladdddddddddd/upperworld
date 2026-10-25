@@ -108,6 +108,14 @@ Three npm workspaces in one repo:
   World handles their movement, collisions and damage; animals only decide
   where to go. `new World({ animals: false })` or a row's `count: 0` in
   `shared/src/data/animals.ts` turns them off.
+- The Sun Pit (`shared/src/data/arena.ts`): our take on moomoo's boss arena.
+  A ring of big rocks in the middle of the desert with one way in, guarded by
+  DUNEHORN (charges in a straight line after a shaking wind-up, and is stunned
+  if it rams something it can't break), CACKLE (a fast hyena that bolts after
+  four quick hits) and the SUN URN (never moves or fights; gold and ruby to
+  whoever lands the last hit). Bosses are rows in the animal table with a few
+  extra fields; the arena is only built on the default map. `ARENA_ENABLED =
+  false` removes it, and deleting a row in `ARENA.spawns` drops one boss.
 - `progression.ts`: age-up cards. Building picks and class-tree picks share
   one card id space (`shared/src/data/classes.ts`), so the schedule has no
   special case for classes.

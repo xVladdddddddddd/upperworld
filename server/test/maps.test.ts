@@ -48,7 +48,7 @@ describe("custom map", () => {
   it("tells clients the coast, and the sea stops players", () => {
     const world = new World({ animals: false, map: small() });
     const c = connect(world);
-    expect(c.received.find((m) => m.type === ServerMsg.MapInfo)).toEqual({ type: ServerMsg.MapInfo, coast: ISLAND!.flat() });
+    expect(c.received.find((m) => m.type === ServerMsg.MapInfo)).toEqual({ type: ServerMsg.MapInfo, coast: ISLAND!.flat(), arena: false });
     expect(inPolygon(ISLAND!, c.player.x, c.player.y)).toBe(true);
     c.conn.input = { move: 8, aim: 0, buttons: 0 }; // walk east into the sea
     run(world, 15 * TICK_RATE);

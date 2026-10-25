@@ -62,6 +62,8 @@ export interface RenderAnimal {
   angle: number;
   hpPercent: number;
   leaderId: number;
+  /** A boss's BossAction, for its tells. */
+  action: number;
 }
 
 export interface FloatingText {
@@ -122,6 +124,8 @@ export class GameState {
   allies: number[] = [];
   /** The map's coastline, flat [x, y, ...]; empty on moomoo's map (no sea). */
   coast: number[] = [];
+  /** This server has the Sun Pit (the boss arena). */
+  arena = false;
 
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
@@ -218,7 +222,7 @@ export class GameState {
       out.push({
         id: ab.id, kind: ab.kind,
         x: lerp(aa.x, ab.x, f), y: lerp(aa.y, ab.y, f), angle: lerpAngle(aa.angle, ab.angle, f),
-        hpPercent: ab.hpPercent, leaderId: ab.leaderId,
+        hpPercent: ab.hpPercent, leaderId: ab.leaderId, action: ab.action,
       });
     }
     return out;
@@ -299,6 +303,7 @@ export class GameState {
     this.chat.clear();
     this.allies = [];
     this.coast = [];
+    this.arena = false;
     this.snapshots.length = 0;
     this.statics.clear();
     this.projectiles.clear();

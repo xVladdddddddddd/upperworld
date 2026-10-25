@@ -21,6 +21,10 @@ const SPRITES: Partial<Record<number, SpriteInfo>> = {
   [AnimalKind.Wolf]: { file: "wolf", width: 2.6 },
   [AnimalKind.Lizard]: { file: "lizard", width: 3.0 },
   [AnimalKind.Scorpion]: { file: "scorpion", width: 3.3 },
+  // The Sun Pit's bosses (client/art/animals): drawn for the remake.
+  [AnimalKind.Dunehorn]: { file: "dunehorn", width: 3.1 },
+  [AnimalKind.Cackle]: { file: "cackle", width: 2.7 },
+  [AnimalKind.SunUrn]: { file: "sun-urn", width: 2.4 },
 };
 
 const images = new Map<number, HTMLImageElement>();

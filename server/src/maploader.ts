@@ -90,7 +90,7 @@ export function mapResources(map: MapDef, seed: number): Resource[] {
   }
 
   if ((map.nature ?? "generate") === "generate") {
-    for (const r of generateResources(seed)) {
+    for (const r of generateResources(seed, false)) {
       if (onLand(map, r.x, r.y, r.size + 60) && free(r.x, r.y, r.size, 60)) add(r.kind, r.x, r.y, r.size);
     }
   }

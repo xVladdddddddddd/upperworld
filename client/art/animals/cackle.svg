@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="520" viewBox="0 0 360 520">
+  <!-- Original art for upperworld: CACKLE, Dunehorn's hyena. Sandy coat, dark spots,
+       a bristly mane, and a grin full of teeth. Faces down (+y). -->
+  <g stroke="#494947" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <!-- tail -->
+    <path d="M180 70 C176 44 186 24 180 6" fill="none" stroke-width="22"/>
+    <path d="M180 70 C176 44 186 24 180 6" fill="none" stroke="#5c4a33" stroke-width="10"/>
+    <!-- body, wider at the shoulders like a hyena -->
+    <path d="M180 60 C116 60 78 120 76 200 C74 270 100 320 180 330 C260 320 286 270 284 200 C282 120 244 60 180 60 Z" fill="#cdb27a"/>
+    <!-- mane down the back -->
+    <path d="M180 74 L162 104 L182 120 L160 152 L182 170 L158 206 L182 222 L160 262 L200 262 L180 222 L204 206 L180 170 L202 152 L180 120 L200 104 Z" fill="#5c4a33" stroke-width="8"/>
+    <!-- ears -->
+    <circle cx="110" cy="330" r="34" fill="#cdb27a"/>
+    <circle cx="250" cy="330" r="34" fill="#cdb27a"/>
+    <circle cx="110" cy="330" r="16" fill="#8a6d4a" stroke="none"/>
+    <circle cx="250" cy="330" r="16" fill="#8a6d4a" stroke="none"/>
+    <!-- head, muzzle -->
+    <circle cx="180" cy="390" r="92" fill="#d6bd86"/>
+    <ellipse cx="180" cy="456" rx="62" ry="48" fill="#5c4a33"/>
+  </g>
+  <!-- spots -->
+  <g fill="#7a6142">
+    <circle cx="112" cy="170" r="14"/><circle cx="246" cy="160" r="12"/><circle cx="104" cy="236" r="11"/>
+    <circle cx="254" cy="236" r="15"/><circle cx="130" cy="290" r="10"/><circle cx="236" cy="292" r="11"/>
+    <circle cx="140" cy="122" r="9"/><circle cx="222" cy="114" r="10"/>
+  </g>
+  <!-- grin: the cackle -->
+  <path d="M138 470 C160 494 200 494 222 470 Z" fill="#f4f1ea" stroke="#494947" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M146 474 L156 486 L166 476 L176 490 L186 476 L196 490 L206 476 L214 484" fill="none" stroke="#494947" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="180" cy="440" rx="20" ry="12" fill="#2f2f2e"/>
+  <!-- eyes and brows -->
+  <circle cx="138" cy="384" r="22" fill="#494947"/><circle cx="132" cy="378" r="8" fill="#e8e8e8"/>
+  <circle cx="222" cy="384" r="22" fill="#494947"/><circle cx="216" cy="378" r="8" fill="#e8e8e8"/>
+  <g stroke="#494947" stroke-width="11" stroke-linecap="round">
+    <path d="M108 350 L158 364"/><path d="M252 350 L202 364"/>
+  </g>
+</svg>

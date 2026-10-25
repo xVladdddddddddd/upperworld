@@ -166,7 +166,8 @@ function handleMessage(msg: ServerMessage): void {
       break;
     case ServerMsg.MapInfo:
       state.coast = msg.coast;
-      hud.setCoast(msg.coast);
+      state.arena = msg.arena;
+      hud.setCoast(msg.coast, msg.arena);
       break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  ANIMALS, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, SNOW_END, ServerMsg, TICK_RATE,
+  ANIMALS, ARENA, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, SNOW_END, ServerMsg, TICK_RATE,
   WeaponId, biomeAt, decodeClientMessage, encodeLead, BinaryWriter,
 } from "@upperworld/shared";
 import { AnimalState } from "../src/entities.ts";
@@ -31,7 +31,8 @@ describe("spawning", () => {
       const biome = biomeAt(a.y);
       expect(biome).toBe(ANIMALS[a.kind].biome);
     }
-    ANIMALS.forEach((def, kind) => expect(counts.get(kind)).toBe(def.count));
+    // Bosses (count 0) live only in the Sun Pit, one per arena spawn.
+    ANIMALS.forEach((def, kind) => expect(counts.get(kind) ?? 0).toBe(def.count + ARENA.spawns.filter((sp) => sp.kind === kind).length));
   });
 
   it("animals are not fenced into their biome: a cow can wander into the snow", () => {
