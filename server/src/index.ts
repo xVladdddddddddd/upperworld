@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { ClientMsg, decodeClientMessage, type MapDef } from "@upperworld/shared";
+import { ClientMsg, TICK_RATE, decodeClientMessage, type MapDef } from "@upperworld/shared";
 import { Connection } from "./connection.ts";
 import { startLoop } from "./loop.ts";
 import { World } from "./world.ts";
@@ -42,7 +42,7 @@ const http = createServer((req, res) => {
   // For uptime monitors and hosting health checks.
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ ok: true, players: humans(), map: map?.name ?? null, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
+      .end(JSON.stringify({ ok: true, players: humans(), bots: world.bots?.list.length ?? 0, map: map?.name ?? null, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
     return;
   }
   // The map preview page (preview.html) draws whatever this returns.
@@ -78,10 +78,22 @@ const http = createServer((req, res) => {
 
 // `--sandbox` (npm run dev:sandbox) starts a testing server; see WorldOptions.
 const sandbox = process.argv.includes("--sandbox");
+const arg = (flag: string) => {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
+
+// `--bots 20` (or BOTS=20) keeps 20 bots on the server (bots/). Before opening,
+// the server plays `--warmup` minutes on its own (default 20), so you join a
+// server that has been running for a while. `--roles pvp=0,raider=0` changes
+// the mix of bots.
+const botCount = Number(arg("--bots") ?? process.env.BOTS ?? 0);
+const warmupMinutes = botCount > 0 ? Number(arg("--warmup") ?? process.env.WARMUP ?? 20) : 0;
+const roleMix = Object.fromEntries((arg("--roles") ?? process.env.BOT_ROLES ?? "").split(",").filter(Boolean)
+  .map((kv) => kv.split("=")).map(([k, v]) => [k.trim(), Number(v)]));
 
 // `--map island` (or MAP=island) plays maps/island.ts instead of moomoo's map.
-const mapArg = process.argv.indexOf("--map");
-const mapName = mapArg >= 0 ? process.argv[mapArg + 1] : process.env.MAP;
+const mapName = arg("--map") ?? process.env.MAP;
 let map: MapDef | undefined;
 if (mapName) {
   const file = resolve(MAPS_DIR, `${mapName}.ts`);
@@ -92,9 +104,23 @@ if (mapName) {
   }
   map = (await import(pathToFileURL(file).href)).default as MapDef;
 }
-const world = new World({ sandbox, map });
-/** Real people connected (map NPCs are connections too, but don't count). */
-const humans = () => [...world.connections].filter((c) => !c.isNpc).length;
+const world = new World({
+  sandbox, map,
+  bots: botCount > 0 ? {
+    count: botCount, staggerTicks: Math.round(warmupMinutes * 60 * TICK_RATE * 0.9), roles: roleMix,
+    // A different crowd every time the server starts.
+    seed: Date.now() >>> 0,
+  } : undefined,
+});
+if (warmupMinutes > 0) {
+  console.log(`warming up: ${botCount} bots play ${warmupMinutes} minutes before the server opens...`);
+  const start = Date.now();
+  for (let i = 0; i < warmupMinutes * 60 * TICK_RATE; i++) world.tick();
+  const ages = [...world.players.values()].filter((p) => !p.npc).map((p) => p.age).sort((a, b) => b - a);
+  console.log(`warmed up in ${((Date.now() - start) / 1000).toFixed(1)}s: ${ages.length} playing, ages ${ages.join(" ")}`);
+}
+/** Real people connected (map NPCs and bots are connections too, but don't count). */
+const humans = () => [...world.connections].filter((c) => !c.headless).length;
 const wss = new WebSocketServer({ server: http, path: "/ws", maxPayload: 1024 });
 
 /** Sockets that answered the last ping; see the heartbeat below. */
@@ -194,7 +220,9 @@ const heartbeat = setInterval(() => {
 
 startLoop(() => world.tick());
 http.listen(PORT, () => {
-  const extra = [sandbox ? "sandbox mode" : "", map ? `map "${map.name}", ${map.npcs?.length ?? 0} NPCs` : ""].filter(Boolean).join(", ");
+  const extra = [
+    sandbox ? "sandbox mode" : "", map ? `map "${map.name}", ${map.npcs?.length ?? 0} NPCs` : "", botCount ? `${botCount} bots` : "",
+  ].filter(Boolean).join(", ");
   console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources${extra ? ", " + extra : ""})`);
 });
 

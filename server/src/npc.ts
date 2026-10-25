@@ -8,21 +8,18 @@
 // small NpcWorld interface, so maps without NPCs never load it.
 
 import {
-  Button, HELD_SECONDARY, HELD_WEAPON, Material, Move, NO_WEAPON, PLAYER_RADIUS, TICK_RATE, WEAPONS, WeaponId,
+  Button, HELD_SECONDARY, HELD_WEAPON, Material, NO_WEAPON, PLAYER_RADIUS, TICK_RATE, WEAPONS, WeaponId,
   randomPointIn, type NpcDef, type Point, type Step,
 } from "@upperworld/shared";
 import { Connection } from "./connection.ts";
 import type { Player } from "./entities.ts";
 import type { Tribes } from "./tribes.ts";
+import { Walker } from "./walker.ts";
 
 /** Close enough to a spot to call it reached. */
 const ARRIVE = 35;
 /** "back" NPCs remember who hit them (or a tribemate) for this long. */
 const GRUDGE_TICKS = 6 * TICK_RATE;
-/** Moving less than this per tick while trying to walk counts as stuck. */
-const STUCK_SPEED = 1.5;
-const STUCK_TICKS = 12;
-const SIDESTEP_TICKS = 14;
 /** One chat line per second is the server's limit, so a `say` step takes that long. */
 const SAY_TICKS = TICK_RATE;
 
@@ -51,13 +48,8 @@ class Npc {
   targetId = 0;
   fightFrom: Point = [0, 0];
   respawnTick = -1;
-  lastX = 0;
-  lastY = 0;
-  stuckTicks = 0;
-  sidestepTicks = 0;
-  sidestepDir = 1;
 
-  constructor(readonly def: NpcDef, readonly conn: Connection) {}
+  constructor(readonly def: NpcDef, readonly conn: Connection, readonly walker: Walker) {}
 }
 
 export class Npcs {
@@ -69,7 +61,7 @@ export class Npcs {
       conn.isNpc = true;
       w.addConnection(conn);
       conn.pendingJoin = { name: def.name, skin: def.skin ?? 0 };
-      this.list.push(new Npc(def, conn));
+      this.list.push(new Npc(def, conn, new Walker(rand)));
     }
     // Tribes: the first NPC with a tag founds it, the rest join.
     const founders = new Map<string, Npc>();
@@ -207,7 +199,7 @@ export class Npcs {
       gx = t.x + Math.cos(side) * want;
       gy = t.y + Math.sin(side) * want;
     }
-    const move = this.steer(n, p, gx, gy, 20);
+    const move = n.walker.steer(p, gx, gy, 20);
     n.conn.input = { move, aim, buttons: d < reach + 30 ? Button.AutoAttack : 0 };
   }
 
@@ -309,43 +301,8 @@ export class Npcs {
       n.conn.input = { move: 0, aim: aim ?? p.angle, buttons: 0 };
       return true;
     }
-    const move = this.steer(n, p, to[0], to[1], 10);
+    const move = n.walker.steer(p, to[0], to[1], 10);
     n.conn.input = { move, aim: aim ?? Math.atan2(dy, dx), buttons: 0 };
     return false;
-  }
-
-  /**
-   * Arrow keys toward (x, y). NPCs walk in straight lines; if something
-   * blocks them they sidestep for a moment and try again, which gets them
-   * round a tree or a house corner. Long detours belong in the routine as
-   * extra `walk` or `patrol` points.
-   */
-  private steer(n: Npc, p: Player, x: number, y: number, dead: number): number {
-    let dx = x - p.x, dy = y - p.y;
-    const moved = Math.hypot(p.x - n.lastX, p.y - n.lastY);
-    n.lastX = p.x;
-    n.lastY = p.y;
-    if (n.sidestepTicks > 0) {
-      n.sidestepTicks--;
-      [dx, dy] = [-dy * n.sidestepDir, dx * n.sidestepDir];
-    } else if (Math.hypot(dx, dy) > dead && moved < STUCK_SPEED) {
-      if (++n.stuckTicks > STUCK_TICKS) {
-        n.stuckTicks = 0;
-        n.sidestepTicks = SIDESTEP_TICKS;
-        n.sidestepDir = this.rand() < 0.5 ? 1 : -1;
-      }
-    } else {
-      n.stuckTicks = 0;
-    }
-    let m = 0;
-    // Press a key for an axis that matters: a big share of the way, or far
-    // enough off (a river current pushing sideways) that it needs fixing.
-    const big = Math.max(Math.abs(dx), Math.abs(dy));
-    const press = (d: number) => d > dead && (d > big * 0.4 || d > 50);
-    if (press(dx)) m |= Move.Right;
-    if (press(-dx)) m |= Move.Left;
-    if (press(dy)) m |= Move.Down;
-    if (press(-dy)) m |= Move.Up;
-    return m;
   }
 }

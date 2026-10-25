@@ -14,6 +14,12 @@ export class SpatialGrid {
    */
   private readonly stamps: Uint32Array;
   private queryNo = 0;
+  /**
+   * Cells that have held something since the last clear(), so clearing the
+   * moving-things grids every tick touches only those, not all 2700 cells.
+   */
+  private readonly used: number[] = [];
+  private readonly isUsed: Uint8Array;
 
   constructor(
     worldSize: number,
@@ -23,6 +29,7 @@ export class SpatialGrid {
     this.cols = Math.ceil(worldSize / cellSize);
     this.cells = Array.from({ length: this.cols * this.cols }, () => []);
     this.stamps = new Uint32Array(maxId);
+    this.isUsed = new Uint8Array(this.cols * this.cols);
   }
 
   private cellRange(lo: number, hi: number): [number, number] {
@@ -35,7 +42,14 @@ export class SpatialGrid {
     const [cx0, cx1] = this.cellRange(x - r, x + r);
     const [cy0, cy1] = this.cellRange(y - r, y + r);
     for (let cy = cy0; cy <= cy1; cy++) {
-      for (let cx = cx0; cx <= cx1; cx++) this.cells[cy * this.cols + cx].push(id);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const i = cy * this.cols + cx;
+        this.cells[i].push(id);
+        if (!this.isUsed[i]) {
+          this.isUsed[i] = 1;
+          this.used.push(i);
+        }
+      }
     }
   }
 
@@ -57,7 +71,11 @@ export class SpatialGrid {
   }
 
   clear(): void {
-    for (const cell of this.cells) cell.length = 0;
+    for (const i of this.used) {
+      this.cells[i].length = 0;
+      this.isUsed[i] = 0;
+    }
+    this.used.length = 0;
   }
 
   /** Appends every id whose cells overlap the rectangle to `out` (each once) and returns `out`. */

@@ -22,6 +22,11 @@ Open http://localhost:5173 in two tabs to see two players.
 age-up card waiting to be picked) and 5000 wood, food, stone, iron and coal,
 and gives XP ten times faster, for trying buildings and age-ups quickly.
 
+`npm run dev:bots` fills the server with 20 bots that play like moomoo
+players: they farm, age up, build bases, form clans, raid and fight. The server
+plays 20 minutes on its own first, so you join a server where some players are
+already levelled. See [BOTS.md](BOTS.md) for the options.
+
 `npm run map island` plays a custom map: an island with a walled city, a
 village and NPCs living their routines. Open http://localhost:5173/preview.html
 to see the whole map from above. To make your own maps, see [MAPS.md](MAPS.md).
@@ -36,7 +41,8 @@ npm start          # one process serves client/dist and the game on :8081 (PORT 
 npm run host       # build, start, and put it online from this PC via a Cloudflare tunnel
 ```
 
-To play with friends from your own PC, see [HOSTING.md](HOSTING.md) (`npm run host`).
+To play with friends from your own PC, see [HOSTING.md](HOSTING.md) (`npm run host`,
+or `BOTS=20 npm run host` to keep it busy with bots).
 To put it on a server that is always online, see [DEPLOY.md](DEPLOY.md).
 
 ## Controls

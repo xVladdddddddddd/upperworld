@@ -98,7 +98,8 @@ server.on("exit", (code) => {
 });
 
 async function waitForHealth() {
-  for (let i = 0; i < 60; i++) {
+  // Two minutes: with BOTS set, the server plays its warm-up before it opens.
+  for (let i = 0; i < 240; i++) {
     try {
       const res = await fetch(`http://localhost:${PORT}/health`);
       if (res.ok) return;
@@ -107,7 +108,7 @@ async function waitForHealth() {
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error("the server did not answer /health within 30 seconds");
+  throw new Error("the server did not answer /health within 2 minutes");
 }
 
 try {

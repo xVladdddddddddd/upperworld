@@ -33,6 +33,7 @@ import { Settlements } from "./settlement.ts";
 import { generateResources } from "./worldgen.ts";
 import { mapResources, onLand, placeMapBuildings, spotIn } from "./maploader.ts";
 import { Npcs } from "./npc.ts";
+import { Bots, type BotOptions } from "./bots/population.ts";
 
 /** Grid cell size: about four player diameters (see "Spatial partitioning" in the plan). */
 const CELL_SIZE = 280;
@@ -78,6 +79,8 @@ export interface WorldOptions {
   animals?: boolean;
   /** A custom map (maps/*.ts): coast, nature, buildings and NPCs. Leave out for moomoo's map. */
   map?: MapDef;
+  /** Fill the server with bots that play like people (bots/). Leave out for none. */
+  bots?: BotOptions;
 }
 
 /** One chat line per second, like moomoo's spam limit. */
@@ -148,8 +151,10 @@ export class World {
   readonly map: MapDef | null;
   /** The map's NPCs (npc.ts), or null when it has none. */
   readonly npcs: Npcs | null = null;
+  /** Bots (bots/), or null when the server has none. */
+  readonly bots: Bots | null = null;
 
-  constructor({ seed, sandbox = false, animals = true, map }: WorldOptions = {}) {
+  constructor({ seed, sandbox = false, animals = true, map, bots }: WorldOptions = {}) {
     seed ??= map?.seed ?? 1337;
     this.sandbox = sandbox;
     this.map = map ?? null;
@@ -206,6 +211,51 @@ export class World {
         addMapStructure: (item, x, y, angle, ownerId, seg, unbreakable) => this.addMapStructure(item, x, y, angle, ownerId, seg, unbreakable),
         ownerId: (name) => this.npcs?.idOf(name),
       });
+    }
+
+    if (bots && bots.count > 0) {
+      (this as { bots: Bots | null }).bots = new Bots({
+        get tickNo() { return world.tickNo; },
+        players: this.players,
+        animals: this.animals,
+        tribes: this.tribes,
+        addConnection: (c) => this.addConnection(c),
+        removeConnection: (c) => this.removeConnection(c),
+        allied: (a, b) => this.allied(a, b),
+        resourcesNear: (x, y, range, out) => this.resourcesNear(x, y, range, out),
+        structuresNear: (x, y, range, out) => this.structuresNear(x, y, range, out),
+        ownedBy: (id) => this.owned.get(id),
+        animalsNear: (x, y, range, out) => {
+          this.scratch.length = 0;
+          this.animalGrid.query(x - range, y - range, x + range, y + range, this.scratch);
+          for (const id of this.scratch) {
+            const a = this.animals.get(id);
+            if (a) out.push(a);
+          }
+        },
+        onLand: (x, y, margin) => this.onLand(x, y, margin),
+        isFree: (x, y, r) => !this.overlapsSolid(x, y, r),
+      }, bots, createRng(bots.seed ?? seed ^ 0xb075));
+    }
+  }
+
+  /** Resource nodes within `range` of (x, y), appended to `out`. For bots looking for something to gather. */
+  private resourcesNear(x: number, y: number, range: number, out: Resource[]): void {
+    this.scratch.length = 0;
+    this.staticGrid.query(x - range, y - range, x + range, y + range, this.scratch);
+    for (const id of this.scratch) {
+      const s = this.statics[id];
+      if (s instanceof Resource && (s.x - x) ** 2 + (s.y - y) ** 2 < range * range) out.push(s);
+    }
+  }
+
+  /** Buildings within `range` of (x, y), appended to `out`. */
+  private structuresNear(x: number, y: number, range: number, out: Structure[]): void {
+    this.scratch.length = 0;
+    this.staticGrid.query(x - range, y - range, x + range, y + range, this.scratch);
+    for (const id of this.scratch) {
+      const s = this.statics[id];
+      if (s instanceof Structure && (s.x - x) ** 2 + (s.y - y) ** 2 < range * range) out.push(s);
     }
   }
 
@@ -633,6 +683,7 @@ export class World {
   tick(): void {
     this.tickNo++;
     this.npcs?.think();
+    this.bots?.think();
     this.applyInputs();
     this.movePlayers();
     this.rebuildPlayerGrid();
@@ -1733,6 +1784,8 @@ export class World {
   /** Phase 7: send every client what it can see. */
   private broadcast(): void {
     for (const conn of this.connections) {
+      // NPCs and bots read the world directly; nobody sees their screen.
+      if (conn.headless) continue;
       const p = conn.player;
       const cx = p ? p.x : conn.viewX;
       const cy = p ? p.y : conn.viewY;

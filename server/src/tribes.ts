@@ -57,6 +57,13 @@ export class Tribes {
     return t.ownerId;
   }
 
+  /** Players waiting for `ownerId` to answer their request, oldest first. */
+  requestsFor(ownerId: number): number[] {
+    const out: number[] = [];
+    for (const [id, t] of this.requests) if (t.ownerId === ownerId) out.push(id);
+    return out;
+  }
+
   /** The founder answers a request. Returns true if `playerId` joined. */
   answer(ownerId: number, playerId: number, playerName: string, accept: boolean): boolean {
     const t = this.requests.get(playerId);
