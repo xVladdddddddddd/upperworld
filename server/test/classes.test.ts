@@ -27,7 +27,7 @@ function duel() {
   target.player.x = x + 400;
   target.player.y = y;
   for (const c of [shooter, target]) {
-    for (const m of [Material.Wood, Material.Stone, Material.Iron]) c.player.materials[m] = 10000;
+    for (const m of [Material.Wood, Material.Stone, Material.Iron, Material.Coal]) c.player.materials[m] = 10000;
   }
   return { world, shooter, target, x, y };
 }
@@ -225,6 +225,15 @@ describe("turrets", () => {
     run(world, 10);
     expect(target.player.hp).toBe(100 - 25);
     expect(owner.player.hp).toBe(100);
+  });
+
+  it("burns a coal per shot and stays quiet without it", () => {
+    const { world, shooter: owner, target } = duel();
+    owner.player.materials[Material.Coal] = 1;
+    build(world, owner, ItemId.Turret, 0);
+    run(world, 100);
+    expect(target.player.hp).toBe(75); // one shot, then out of coal
+    expect(owner.player.materials[Material.Coal]).toBe(0);
   });
 
   it("waits for its reload", () => {

@@ -2,7 +2,7 @@
 // style. A weapon is drawn with its grip at (0, 0) pointing along +x; the
 // player renderer puts the grip in a hand and rotates it for the swing.
 
-import { ClassId, ProjectileKind, WEAPONS, WeaponId } from "@upperworld/shared";
+import { ClassId, ProjectileKind, SKINS, WEAPONS, WeaponId } from "@upperworld/shared";
 import { OUTLINE } from "./colors.ts";
 
 const STEEL = "#c9cdd1";
@@ -11,6 +11,10 @@ const WOOD = "#8c5a2b";
 const WOOD_LIGHT = "#a5794a";
 const GOLD = "#d4b23a";
 const BLACK = "#2b2b2e";
+
+/** Blade colours for the weapon being drawn: steel, or its ore skin. Set by drawWeapon. */
+let blade1 = STEEL;
+let blade2 = STEEL_DARK;
 
 function fillStroke(ctx: CanvasRenderingContext2D, fill: string, lineWidth = 4): void {
   ctx.fillStyle = fill;
@@ -28,7 +32,7 @@ function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h:
 }
 
 /** A straight blade from x0 to its point at x1, `w` wide. */
-function blade(ctx: CanvasRenderingContext2D, x0: number, x1: number, w: number, fill = STEEL): void {
+function blade(ctx: CanvasRenderingContext2D, x0: number, x1: number, w: number, fill = blade1): void {
   ctx.beginPath();
   ctx.moveTo(x0, -w / 2);
   ctx.lineTo(x1 - w, -w / 2);
@@ -47,7 +51,7 @@ function curvedBlade(ctx: CanvasRenderingContext2D, x0: number, x1: number, w: n
   ctx.quadraticCurveTo((x0 + x1) / 2, -w / 2 - bend, x1, -bend);
   ctx.quadraticCurveTo((x0 + x1) / 2, w / 2 - bend, x0, w / 2);
   ctx.closePath();
-  fillStroke(ctx, STEEL);
+  fillStroke(ctx, blade1);
 }
 
 function axeHead(ctx: CanvasRenderingContext2D, x: number, side: number, size: number): void {
@@ -57,7 +61,7 @@ function axeHead(ctx: CanvasRenderingContext2D, x: number, side: number, size: n
   ctx.quadraticCurveTo(x, side * size * 1.25, x + size * 0.6, side * size);
   ctx.lineTo(x + size * 0.35, 0);
   ctx.closePath();
-  fillStroke(ctx, STEEL_DARK);
+  fillStroke(ctx, blade2);
 }
 
 /** The bow's limbs: an arc bulging forward, `half` long each way. */
@@ -93,15 +97,19 @@ function crossbow(ctx: CanvasRenderingContext2D, bolts: number): void {
   ctx.restore();
   for (let i = 0; i < bolts; i++) {
     const y = (i - (bolts - 1) / 2) * 9;
-    rect(ctx, 0, y - 2, 34, 4, STEEL, 2);
+    rect(ctx, 0, y - 2, 34, 4, blade1, 2);
   }
 }
 
 /**
  * One weapon, grip at the origin. `pull` (0 to 1) draws a bow's string back.
+ * `skin` (WeaponSkin) recolours blades and bows with the ore you earned it from.
  * Melee weapons are about as long as their reach, so what you see is what hits.
  */
-export function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, pull = 0): void {
+export function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, pull = 0, skin = 0): void {
+  const sk = SKINS[skin] ?? SKINS[0];
+  blade1 = sk.color;
+  blade2 = sk.edge;
   switch (weapon) {
     case WeaponId.Sword:
       rect(ctx, -14, -4, 18, 8, WOOD);
@@ -134,7 +142,7 @@ export function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, pull =
     case WeaponId.LargeBow:
     case WeaponId.PoisonousBow: {
       const half = weapon === WeaponId.LargeBow ? 46 : 38;
-      const fill = weapon === WeaponId.PoisonousBow ? "#6aa84f" : WOOD;
+      const fill = skin > 0 ? blade1 : weapon === WeaponId.PoisonousBow ? "#6aa84f" : WOOD;
       bowArc(ctx, half, 12, fill);
       return bowString(ctx, half, pull * 22);
     }
@@ -148,9 +156,10 @@ export function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, pull =
 export const isBow = (weapon: number): boolean => WEAPONS[weapon]?.slot === "secondary";
 
 /** Hotbar and card icon for a weapon, as a data URL. */
-const iconCache = new Map<number, string>();
-export function weaponIconUrl(weapon: number): string {
-  let url = iconCache.get(weapon);
+const iconCache = new Map<string, string>();
+export function weaponIconUrl(weapon: number, skin = 0): string {
+  const key = `${weapon}:${skin}`;
+  let url = iconCache.get(key);
   if (url) return url;
   const c = document.createElement("canvas");
   c.width = c.height = 96;
@@ -164,16 +173,16 @@ export function weaponIconUrl(weapon: number): string {
     ctx.rotate(-Math.PI / 4);
     ctx.scale(1.15, 1.15);
     ctx.translate(-10, 0);
-    drawWeapon(ctx, weapon);
+    drawWeapon(ctx, weapon, 0, skin);
   } else {
     ctx.rotate(-Math.PI / 4);
     const len = weapon === WeaponId.LargeSword || weapon === WeaponId.Katana ? 130 : 112;
     ctx.scale(110 / len, 110 / len);
     ctx.translate(-len / 2 + 16, 0);
-    drawWeapon(ctx, weapon);
+    drawWeapon(ctx, weapon, 0, skin);
   }
   url = c.toDataURL();
-  iconCache.set(weapon, url);
+  iconCache.set(key, url);
   return url;
 }
 

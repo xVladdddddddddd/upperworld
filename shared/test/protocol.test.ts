@@ -4,7 +4,7 @@ import { MATERIAL_COUNT } from "../src/data/resources.ts";
 import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
 import {
   ClientMsg, ServerMsg, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
-  encodeChooseUpgrade, encodeInput, encodeLead, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
+  encodeChooseUpgrade, encodeInput, encodeLead, encodePlaceSegment, encodeRoomAdd, encodeRoomRemove, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, NO_STATIC, encodeStats, encodeUpgrades, encodeWelcome,
 } from "../src/protocol.ts";
 
@@ -31,6 +31,8 @@ describe("client messages", () => {
     expect(decodeClientMessage(encodeSelectItem(w, { item: 255 }))).toEqual({ type: ClientMsg.SelectItem, item: 255 });
     expect(decodeClientMessage(encodeChooseUpgrade(w, { item: 4 }))).toEqual({ type: ClientMsg.ChooseUpgrade, item: 4 });
     expect(decodeClientMessage(encodeLead(w))).toEqual({ type: ClientMsg.Lead });
+    expect(decodeClientMessage(encodePlaceSegment(w, { item: 27, a: 4000, b: 65000 })))
+      .toEqual({ type: ClientMsg.PlaceSegment, item: 27, a: 4000, b: 65000 });
   });
 
   it("rejects unknown and truncated messages", () => {
@@ -46,15 +48,15 @@ describe("server messages", () => {
   });
 
   it("Snapshot round-trips players, infos, adds and removes", () => {
-    const player = { id: 7, x: 1043.6, y: 877.2, angle: 2, hp: 37, maxHp: 100, weapon: 0, held: 1, flags: 1, cls: 5, name: "A", skin: 2 };
+    const player = { id: 7, x: 1043.6, y: 877.2, angle: 2, hp: 37, maxHp: 100, weapon: 0, held: 1, flags: 1, cls: 5, weaponSkin: 3, name: "A", skin: 2 };
     const cow = { id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hp: 200, leaderId: 7 };
-    const res = { id: 300, kind: 70, x: 100, y: 14400, size: 55, angle: q(1), ownerId: 7 };
+    const res = { id: 300, kind: 70, x: 100, y: 14400, size: 55, angle: q(1), ownerId: 7, state: 2 };
     const m = decodeServerMessage(encodeSnapshot(w, 123456, [player], [player], [cow], [res], [1, 2, 65535]));
     expect(m).toEqual({
       type: ServerMsg.Snapshot,
       tick: 123456,
       playerInfos: [{ id: 7, name: "A", skin: 2 }],
-      players: [{ id: 7, x: 1044, y: 877, angle: q(2), hpPercent: 37, weapon: 0, held: 1, flags: 1, cls: 5 }],
+      players: [{ id: 7, x: 1044, y: 877, angle: q(2), hpPercent: 37, weapon: 0, held: 1, flags: 1, cls: 5, weaponSkin: 3 }],
       animals: [{ id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hpPercent: 50, leaderId: 7 }],
       staticAdds: [res],
       staticRemoves: [1, 2, 65535],
@@ -62,14 +64,14 @@ describe("server messages", () => {
   });
 
   it("Snapshot clamps positions into the map", () => {
-    const p = { id: 1, x: -50, y: 99999, angle: 0, hp: 100, maxHp: 100, weapon: 0, held: 0, flags: 0, cls: 0 };
+    const p = { id: 1, x: -50, y: 99999, angle: 0, hp: 100, maxHp: 100, weapon: 0, held: 0, flags: 0, cls: 0, weaponSkin: 0 };
     const m = decodeServerMessage(encodeSnapshot(w, 1, [], [p], [], [], []));
     expect(m.type === ServerMsg.Snapshot && m.players[0]).toMatchObject({ x: 0, y: 14400 });
   });
 
   it("Stats", () => {
     const materials = Array.from({ length: MATERIAL_COUNT }, (_, i) => i * 1000);
-    const m = { hp: 55, maxHp: 120, age: 9, xp: 1234, maxXp: 5000, kills: 3, materials, items: [0, 4, 7, 10], primary: 3, secondary: 255, cls: 3, placed: [0, 30, 2] };
+    const m = { hp: 55, maxHp: 120, age: 9, xp: 1234, maxXp: 5000, kills: 3, materials, items: [0, 4, 7, 10], primary: 3, secondary: 255, cls: 3, placed: [0, 30, 2], skins: [0, 5, 0, 2] };
     expect(decodeServerMessage(encodeStats(w, m))).toEqual({ type: ServerMsg.Stats, ...m });
   });
 
@@ -96,5 +98,11 @@ describe("server messages", () => {
     expect(Math.abs(m.angle - add.angle)).toBeLessThan(0.0002);
     expect(decodeServerMessage(encodeProjectileRemove(w, { id: 3, traveled: 412.6 })))
       .toEqual({ type: ServerMsg.ProjectileRemove, id: 3, traveled: 413 });
+  });
+
+  it("RoomAdd and RoomRemove", () => {
+    const room = { id: 9, ownerId: 3, roofed: true, points: [100, 200, 300, 200, 300, 400] };
+    expect(decodeServerMessage(encodeRoomAdd(w, room))).toEqual({ type: ServerMsg.RoomAdd, ...room });
+    expect(decodeServerMessage(encodeRoomRemove(w, 9))).toEqual({ type: ServerMsg.RoomRemove, id: 9 });
   });
 });

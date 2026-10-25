@@ -2,7 +2,7 @@
 // shared protocol code the server uses to encode them.
 
 import {
-  BinaryWriter, decodeServerMessage, encodeChooseUpgrade, encodeInput, encodeJoin, encodeLead, encodeSelectItem,
+  BinaryWriter, decodeServerMessage, encodeChooseUpgrade, encodeInput, encodeJoin, encodeLead, encodePlaceSegment, encodeSelectItem,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
 
@@ -52,6 +52,10 @@ export class Network {
 
   lead(): void {
     this.send(encodeLead(this.writer));
+  }
+
+  placeSegment(item: number, a: number, b: number): void {
+    this.send(encodePlaceSegment(this.writer, { item, a, b }));
   }
 
   chooseUpgrade(item: number): void {

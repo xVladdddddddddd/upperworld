@@ -26,11 +26,15 @@ const ORE_SPOTS: Record<number, string> = {
   [ResourceKind.IronOre]: "#c4c4c4",
   [ResourceKind.CoalOre]: "#353535",
   [ResourceKind.GoldOre]: "#c2c042",
-  [ResourceKind.SilverOre]: "#e2e2e2",
+  [ResourceKind.SilverOre]: "#f5f9ff",
   [ResourceKind.SapphireOre]: "#4a3fc4",
   [ResourceKind.RubyOre]: "#b53a3a",
   [ResourceKind.EmeraldOre]: "#36ad66",
   [ResourceKind.DiamondOre]: "#3aa3a6",
+};
+/** Silver's spots get a cool blue rim and a shine, so they don't read as iron's grey. */
+const ORE_RIMS: Record<number, string> = {
+  [ResourceKind.SilverOre]: "#7f9cbf",
 };
 /** Where the spots sit, as fractions of the rock's half-width. */
 const SPOT_LAYOUT: [number, number][] = [
@@ -67,7 +71,7 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 }
 
 /** The rounded-square rock from ResourceTree.png, with ore spots when it is an ore. */
-function drawRock(ctx: CanvasRenderingContext2D, r: number, spot: string | undefined): void {
+function drawRock(ctx: CanvasRenderingContext2D, r: number, spot: string | undefined, rim?: string): void {
   const s = r * 2;
   roundRect(ctx, -r, -r, s, s, r * 0.5);
   ctx.fillStyle = "#666666";
@@ -79,10 +83,18 @@ function drawRock(ctx: CanvasRenderingContext2D, r: number, spot: string | undef
   ctx.fillStyle = "#7a7a7a";
   ctx.fill();
   if (!spot) return;
-  ctx.fillStyle = spot;
-  const d = r * 0.2;
+  const d = r * (rim ? 0.24 : 0.2);
   for (const [fx, fy] of SPOT_LAYOUT) {
     roundRect(ctx, fx * r - d / 2, fy * r - d / 2, d, d, d * 0.3);
+    ctx.fillStyle = spot;
+    ctx.fill();
+    if (!rim) continue;
+    ctx.lineWidth = r * 0.05;
+    ctx.strokeStyle = rim;
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(fx * r - d * 0.15, fy * r - d * 0.15, d * 0.16, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -125,7 +137,7 @@ export function resourceSprite(kind: number, size: number): HTMLCanvasElement {
       drawBlob(ctx, size, blob);
       if (kind === ResourceKind.Cactus) drawCactusSpikes(ctx, size);
     } else {
-      drawRock(ctx, size * 0.92, ORE_SPOTS[kind]);
+      drawRock(ctx, size * 0.92, ORE_SPOTS[kind], ORE_RIMS[kind]);
     }
   });
 }

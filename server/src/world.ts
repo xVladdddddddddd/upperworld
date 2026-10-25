@@ -4,7 +4,7 @@
 // 20 times per second.
 
 import {
-  ANIMALS, BinaryWriter, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
+  ANIMALS, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
   ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, Move, NO_STATIC, PLAYER_ACCEL,
   PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES, RIVER_BOTTOM, RIVER_CURRENT,
   RIVER_SPEED_MULT, RIVER_TOP, SKIN_COLORS, SNOW_SPEED_MULT, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
@@ -13,14 +13,17 @@ import {
   encodeUpgrades, encodeWelcome, isBuilding,
   type AnimalKindT, type ItemIdT, type JoinMsg, type LeaderboardEntry,
   findPlacement, placeFootprint, terrainProblem, type PlaceProblem,
+  MAX_SEGMENT_GAP, SEGMENT_BUILD_REACH, SegmentKind, closestOnSegment, encodeRoomAdd, encodeRoomRemove,
+  segmentDistance, settlementUnlocked, type ItemDef,
 } from "@upperworld/shared";
 import {
   LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, isHome, keepHome, moveAnimal, onAnimalHurt, thinkAnimal, type AnimalWorld,
 } from "./animals.ts";
 import type { Connection } from "./connection.ts";
-import { Animal, Player, Projectile, Resource, Structure, type StaticEntity } from "./entities.ts";
+import { Animal, Player, Projectile, Resource, Structure, anchor, type StaticEntity } from "./entities.ts";
 import { SpatialGrid } from "./grid.ts";
-import { chooseUpgrade, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
+import { chooseUpgrade, forgeAtAnvil, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
+import { Settlements } from "./settlement.ts";
 import { generateResources } from "./worldgen.ts";
 
 /** Grid cell size: about four player diameters (see "Spatial partitioning" in the plan). */
@@ -28,6 +31,8 @@ const CELL_SIZE = 280;
 /** Extra room around the screen when deciding what a client can see, so things appear before they reach the edge. */
 const VIEW_MARGIN = 200;
 const MAX_AGE = 100;
+/** Sandbox players start here, so settlement pieces (age 6 to 13) are ready to try. */
+const SANDBOX_START_AGE = 13;
 /** Collision passes per tick; a few passes settle crowds without jitter. */
 const COLLISION_PASSES = 2;
 /** Static ids are u16 on the wire. Resources take the low ids, buildings the rest. */
@@ -38,6 +43,8 @@ const STING_COOLDOWN_TICKS = 5;
 const SPIKE_KNOCKBACK = 450;
 /** Boost pads and teleporters wait this long before working on the same player again. */
 const PAD_COOLDOWN_TICKS = 10;
+/** A furnace nearby makes food heal this much more. */
+const FURNACE_FOOD_MULT = 1.2;
 /** Boost pad launches fade to this fraction each tick (moomoo's launch carries about 500 units). */
 const BOOST_DECAY = 0.85;
 /** Turret shots fly at moomoo's 1.5 units per ms. */
@@ -48,8 +55,9 @@ const ANIMAL_RESPAWN_TICKS = 30 * TICK_RATE;
 export interface WorldOptions {
   seed?: number;
   /**
-   * Testing mode: everyone spawns with plenty of materials and earns XP ten
-   * times faster, so you can try buildings and age-ups without grinding.
+   * Testing mode: everyone spawns at age SANDBOX_START_AGE (with that many
+   * cards to pick) and plenty of materials, and earns XP ten times faster, so
+   * you can try buildings and age-ups without grinding.
    */
   sandbox?: boolean;
   /** Spawn animals (default true). Tests that want a quiet map turn them off. */
@@ -85,6 +93,8 @@ export class World {
   private readonly visibleAnimals: Animal[] = [];
   /** What animals.ts may ask of the world. */
   private readonly animalWorld: AnimalWorld;
+  /** The settlement add-on: rooms and working furniture (settlement.ts). */
+  readonly settlements: Settlements;
 
   private nextPlayerId = 1;
   private nextProjectileId = 1;
@@ -123,6 +133,7 @@ export class World {
     this.rand = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 
     const world = this;
+    this.settlements = new Settlements({ structures: this.structures, allied: (a, b) => this.allied(a, b) });
     this.animalWorld = {
       get tickNo() { return world.tickNo; },
       rand: this.rand,
@@ -271,8 +282,11 @@ export class World {
       this.staticGrid.query(a.x - r, a.y - r, a.x + r, a.y + r, this.nearby);
       for (const id of this.nearby) {
         const s = this.statics[id]!;
-        const dx = a.x - s.x;
-        const dy = a.y - s.y;
+        // An animal you lead follows you through your door.
+        if (s instanceof Structure && s.def.segment === SegmentKind.Door && this.ledBy(a, s.ownerId)) continue;
+        const o = anchor(s, a.x, a.y);
+        const dx = a.x - o.x;
+        const dy = a.y - o.y;
         if (s.radius === 0) {
           // Pit traps catch animals too, except one you (or an ally) are leading.
           const tr = s.size + r;
@@ -336,6 +350,7 @@ export class World {
   addConnection(conn: Connection): void {
     conn.id = this.allocPlayerId();
     this.connections.add(conn);
+    for (const r of this.settlements.rooms.values()) conn.send(encodeRoomAdd(this.writer, r));
   }
 
   removeConnection(conn: Connection): void {
@@ -390,6 +405,7 @@ export class World {
     this.combat();
     this.worldSystems();
     this.cleanup();
+    this.updateSettlements();
     this.broadcast();
   }
 
@@ -402,7 +418,7 @@ export class World {
       }
       const p = conn.player;
       if (!p) {
-        conn.pendingSelect = conn.pendingUpgrade = null;
+        conn.pendingSelect = conn.pendingUpgrade = conn.pendingSegment = null;
         conn.pendingLead = false;
         continue;
       }
@@ -420,8 +436,13 @@ export class World {
         conn.pendingUpgrade = null;
       }
       if (conn.pendingLead) {
-        this.toggleLead(p);
+        // F empties your barrel when you stand at it; otherwise it handles leads.
+        if (!this.takeFromBarrel(p)) this.toggleLead(p);
         conn.pendingLead = false;
+      }
+      if (conn.pendingSegment) {
+        this.placeSegment(p, conn.pendingSegment.item, conn.pendingSegment.a, conn.pendingSegment.b);
+        conn.pendingSegment = null;
       }
     }
   }
@@ -432,7 +453,7 @@ export class World {
       if (hasSecondary(p)) p.held = HELD_SECONDARY;
     } else if (item === HELD_WEAPON || p.held === item) {
       p.held = HELD_WEAPON;
-    } else if (p.items.includes(item as ItemIdT)) {
+    } else if (p.items.includes(item as ItemIdT) || (ITEMS[item] && settlementUnlocked(ITEMS[item], p.age, p.items))) {
       p.held = item;
     }
   }
@@ -442,7 +463,10 @@ export class World {
     const name = join.name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_NAME_LENGTH) || "unknown";
     const skin = clamp(join.skin | 0, 0, SKIN_COLORS.length - 1);
     const p = new Player(conn.id, name, skin);
-    if (this.sandbox) for (const m of [Material.Wood, Material.Food, Material.Stone, Material.Iron]) p.materials[m] = 5000;
+    if (this.sandbox) {
+      for (const m of [Material.Wood, Material.Food, Material.Stone, Material.Iron, Material.Coal]) p.materials[m] = 5000;
+      while (p.age < SANDBOX_START_AGE) this.addXp(p, (p.maxXp - p.xp) / 10);
+    }
     const pad = [...(this.owned.get(conn.id) ?? [])].find((s) => s.def.spawnPoint);
     if (pad) {
       p.x = pad.x;
@@ -478,7 +502,8 @@ export class World {
       const s = this.statics[id]!;
       if (s.radius === 0) return false;
       const min = s.radius + r;
-      return (s.x - x) ** 2 + (s.y - y) ** 2 < min * min;
+      const o = anchor(s, x, y);
+      return (o.x - x) ** 2 + (o.y - y) ** 2 < min * min;
     });
   }
 
@@ -502,7 +527,7 @@ export class World {
 
       const biome = biomeAt(p.y);
       let speed = PLAYER_SPEED * CLASSES[p.cls].speedMult;
-      if (biome === Biome.Snow) speed *= SNOW_SPEED_MULT;
+      if (biome === Biome.Snow && !this.settlements.isWarm(p)) speed *= SNOW_SPEED_MULT;
       if (biome === Biome.River) speed *= RIVER_SPEED_MULT;
 
       // Ease toward the target velocity instead of snapping to it; this gives
@@ -537,8 +562,11 @@ export class World {
         this.staticGrid.query(p.x - PLAYER_RADIUS, p.y - PLAYER_RADIUS, p.x + PLAYER_RADIUS, p.y + PLAYER_RADIUS, this.nearby);
         for (const id of this.nearby) {
           const s = this.statics[id]!;
-          const dx = p.x - s.x;
-          const dy = p.y - s.y;
+          // Doors open for their owner's side.
+          if (s instanceof Structure && s.def.segment === SegmentKind.Door && this.isAlly(s.ownerId, p)) continue;
+          const o = anchor(s, p.x, p.y);
+          const dx = p.x - o.x;
+          const dy = p.y - o.y;
           const d2 = dx * dx + dy * dy;
           if (s.radius === 0) {
             // Walk-over buildings act once per tick, on the first pass, as soon as you touch them.
@@ -618,6 +646,8 @@ export class World {
   /** A player stands on a pad or trap. */
   private touchPad(p: Player, s: Structure): void {
     const def = s.def;
+    // Furniture (the bed) works for its owner's side, inside a closed room.
+    if (def.furniture && (!s.roomId || !this.isAlly(s.ownerId, p))) return;
     if (def.platform) {
       p.platformTick = this.tickNo;
       return;
@@ -701,7 +731,7 @@ export class World {
       this.spawnProjectile(new Projectile(
         this.nextProjId(), proj.kind,
         p.x + Math.cos(angle) * PLAYER_RADIUS, p.y + Math.sin(angle) * PLAYER_RADIUS,
-        angle, proj.speed, range, w.damage, p.id, p.name, high,
+        angle, proj.speed, range, w.damage * SKINS[p.skins[p.secondary]].damageMult, p.id, p.name, high,
         proj.poisonDps ?? 0, proj.poisonSeconds ?? 0,
       ), NO_STATIC);
     }
@@ -730,9 +760,18 @@ export class World {
         }
       }
       if (!target) continue;
+      const owner = this.players.get(s.ownerId);
+      if (t.ammo) {
+        // No fuel, no shot. The owner sees why once per reload.
+        if (!owner || owner.materials[t.ammo.material] < t.ammo.amount) {
+          s.reloadTicks = Math.round(t.reloadMs / DT_MS);
+          continue;
+        }
+        owner.materials[t.ammo.material] -= t.ammo.amount;
+        owner.statsDirty = true;
+      }
       s.reloadTicks = Math.round(t.reloadMs / DT_MS);
       const angle = Math.atan2(target.y - s.y, target.x - s.x);
-      const owner = this.players.get(s.ownerId);
       this.spawnProjectile(new Projectile(
         this.nextProjId(), ProjectileKind.TurretShot,
         s.x + Math.cos(angle) * s.size, s.y + Math.sin(angle) * s.size,
@@ -825,7 +864,16 @@ export class World {
         // Walk-over pads do not stop arrows. Walls stop everyone's, your own
         // included, as in moomoo: stand on a platform to shoot over them.
         if (s.radius === 0) continue;
-        const t = sweepCircle(pr.x, pr.y, dx, dy, s.x, s.y, s.radius);
+        const seg = s instanceof Structure ? s.seg : null;
+        if (seg) {
+          // Arrows fly over fences, and out through your own windows.
+          const kind = (s as Structure).def.segment;
+          if (kind === SegmentKind.Fence) continue;
+          if (kind === SegmentKind.Window && this.allied(s.ownerId, pr.ownerId)) continue;
+        }
+        const t = seg
+          ? sweepCapsule(pr.x, pr.y, dx, dy, seg.ax, seg.ay, seg.bx, seg.by, s.radius)
+          : sweepCircle(pr.x, pr.y, dx, dy, s.x, s.y, s.radius);
         if (t < bestT) {
           bestT = t;
           hitStatic = s;
@@ -854,8 +902,15 @@ export class World {
       this.damageAnimal(hitAnimal, pr.damage, owner, pr.x - Math.cos(pr.angle) * 100, pr.y - Math.sin(pr.angle) * 100);
     } else if (hitStatic) {
       // Your own and your allies' buildings stop the arrow but take no damage.
-      if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
+      const shooter = this.players.get(pr.ownerId);
+      if (hitStatic instanceof Structure && hitStatic.def.anvil && shooter && pr.kind !== ProjectileKind.TurretShot && this.isAlly(hitStatic.ownerId, shooter)) {
+        // Shooting your own anvil forges your bow.
+        const problem = forgeAtAnvil(shooter, shooter.secondary);
+        if (problem) this.notice(shooter, problem);
+        else this.updateRacks(shooter);
+      } else if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
         hitStatic.hp -= pr.damage;
+        hitStatic.lastHitBy = pr.ownerId;
         if (hitStatic.hp <= 0) this.broken.push(hitStatic);
       }
       const msg = encodeStaticHit(this.writer, { id: hitStatic.id, angle: pr.angle, blocked: false });
@@ -882,7 +937,9 @@ export class World {
     p.held = HELD_WEAPON; // moomoo puts the item away after one use
     if (!this.canAfford(p, item)) return this.notice(p, "Not enough food");
     this.pay(p, item);
-    const healed = Math.min(def.heal ?? 0, p.maxHp - p.hp);
+    // A furnace nearby makes food heal 20% more (design doc, "Furniture").
+    const heal = (def.heal ?? 0) * (this.settlements.isWarm(p) ? FURNACE_FOOD_MULT : 1);
+    const healed = Math.min(heal, p.maxHp - p.hp);
     p.hp += healed;
     if (def.regen) {
       p.regenPerSecond = def.regen;
@@ -898,6 +955,7 @@ export class World {
    */
   private place(p: Player, item: ItemIdT): void {
     const def = ITEMS[item];
+    if (def.segment !== undefined) return; // segments join two posts: see placeSegment
     p.held = HELD_WEAPON; // moomoo puts the item away after one use, placed or not
     const scale = def.scale!;
 
@@ -908,22 +966,137 @@ export class World {
     if (count >= GROUP_LIMITS[def.group]) {
       return this.notice(p, `${GROUP_NAMES[def.group]} limit reached (${GROUP_LIMITS[def.group]})`);
     }
-    const spot = findPlacement(p.x, p.y, p.angle, scale, (x, y) => this.placeProblem(p, x, y, scale));
+    const spot = findPlacement(p.x, p.y, p.angle, scale, (x, y) => this.placeProblem(p, def, x, y, scale));
     if (typeof spot === "string") {
       if (spot === "river") this.notice(p, "Can't build in the river");
       else if (spot === "blocker") this.notice(p, "An enemy blocker is too close");
+      else if (spot === "room") this.notice(p, "Furniture goes inside your closed room");
       return;
     }
 
     const id = this.allocStaticId();
     if (id < 0) return;
     this.pay(p, item);
-    const s = new Structure(id, item, spot.x, spot.y, spot.angle, p.id);
-    this.statics[id] = s;
-    this.structures.set(id, s);
-    this.staticGrid.insert(id, spot.x, spot.y, s.size);
+    this.addStructure(p, new Structure(id, item, spot.x, spot.y, spot.angle, p.id));
+  }
+
+  private addStructure(p: Player, s: Structure): void {
+    this.statics[s.id] = s;
+    this.structures.set(s.id, s);
+    this.staticGrid.insert(s.id, s.x, s.y, s.gridRadius);
+    const mine = this.owned.get(p.id);
     if (!mine) this.owned.set(p.id, new Set([s]));
     else mine.add(s);
+    if (s.def.node || s.seg || s.def.furniture) this.settlements.markDirty();
+    if (s.def.rack) this.updateRacks(p);
+    p.statsDirty = true; // the hotbar's "placed / limit"
+  }
+
+  /**
+   * Joins two nodes (posts or walls of your side) with a segment, at any
+   * angle, if they are close enough and nothing is in the way. Segments may
+   * not cross each other, which keeps the graph planar for room finding.
+   */
+  private placeSegment(p: Player, item: number, aId: number, bId: number): void {
+    const def = ITEMS[item];
+    if (!def || def.segment === undefined || !settlementUnlocked(def, p.age, p.items)) return;
+    const a = this.structures.get(aId);
+    const b = this.structures.get(bId);
+    if (!a || !b || a === b || !a.def.node || !b.def.node || !this.isAlly(a.ownerId, p) || !this.isAlly(b.ownerId, p)) return;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len - a.radius - b.radius > MAX_SEGMENT_GAP) return this.notice(p, "Those posts are too far apart");
+    const near = { x: 0, y: 0 };
+    closestOnSegment(a.x, a.y, b.x, b.y, p.x, p.y, near);
+    if (Math.hypot(near.x - p.x, near.y - p.y) - PLAYER_RADIUS > SEGMENT_BUILD_REACH) return;
+    if (!this.canAfford(p, item as ItemIdT)) return this.notice(p, "Not enough resources");
+    let count = 0;
+    for (const s of this.owned.get(p.id) ?? []) if (s.def.group === def.group) count++;
+    if (count >= GROUP_LIMITS[def.group]) {
+      return this.notice(p, `${GROUP_NAMES[def.group]} limit reached (${GROUP_LIMITS[def.group]})`);
+    }
+    if (def.needsWorkbench && !this.settlements.nearWorkbench(p, (a.x + b.x) / 2, (a.y + b.y) / 2)) {
+      return this.notice(p, "Build this near your workbench (inside a closed room)");
+    }
+
+    // Nothing solid in the way except the two nodes and segments that share them.
+    const r = def.scale!;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    this.nearby.length = 0;
+    this.staticGrid.query(mx - len / 2 - r - 60, my - len / 2 - r - 60, mx + len / 2 + r + 60, my + len / 2 + r + 60, this.nearby);
+    for (const id of this.nearby) {
+      const s = this.statics[id]!;
+      if (s === a || s === b || s.radius === 0) continue;
+      const seg = s instanceof Structure ? s.seg : null;
+      if (seg) {
+        if (seg.a === aId && seg.b === bId || seg.a === bId && seg.b === aId) return this.notice(p, "Already joined");
+        if (seg.a === aId || seg.a === bId || seg.b === aId || seg.b === bId) continue;
+        if (segmentDistance(a.x, a.y, b.x, b.y, seg.ax, seg.ay, seg.bx, seg.by) < r + s.radius) return this.notice(p, "Something is in the way");
+      } else {
+        closestOnSegment(a.x, a.y, b.x, b.y, s.x, s.y, near);
+        if (Math.hypot(near.x - s.x, near.y - s.y) < r + s.radius) return this.notice(p, "Something is in the way");
+      }
+    }
+
+    const id = this.allocStaticId();
+    if (id < 0) return;
+    this.pay(p, item as ItemIdT);
+    this.addStructure(p, new Structure(id, item as ItemIdT, mx, my, Math.atan2(b.y - a.y, b.x - a.x), p.id, {
+      a: aId, b: bId, ax: a.x, ay: a.y, bx: b.x, by: b.y,
+    }));
+  }
+
+  /** F at your own barrel (in a closed room): take back everything in it. */
+  private takeFromBarrel(p: Player): boolean {
+    for (const s of this.owned.get(p.id) ?? []) {
+      if (!s.stored || !s.roomId) continue;
+      if (Math.hypot(s.x - p.x, s.y - p.y) - s.radius - PLAYER_RADIUS > LEAD_REACH) continue;
+      if (s.stored.every((n) => n === 0)) continue;
+      for (let m = 0; m < s.stored.length; m++) {
+        p.materials[m] += s.stored[m];
+        s.stored[m] = 0;
+      }
+      p.statsDirty = true;
+      this.setBarrelFill(s);
+      this.notice(p, "Took everything from your barrel");
+      return true;
+    }
+    return false;
+  }
+
+  /** Hitting your own barrel stores what you carry (not gold, which is your score) up to its size. */
+  private storeInBarrel(p: Player, s: Structure): void {
+    if (!s.roomId) return this.notice(p, "Barrels only work inside a closed room");
+    const cap = s.def.storage!;
+    let total = s.stored!.reduce((a, b) => a + b, 0);
+    for (let m = 0; m < p.materials.length && total < cap; m++) {
+      if (m === Material.Gold) continue;
+      const n = Math.min(Math.floor(p.materials[m]), cap - total);
+      p.materials[m] -= n;
+      s.stored![m] += n;
+      total += n;
+    }
+    p.statsDirty = true;
+    this.setBarrelFill(s);
+    this.notice(p, `Barrel: ${total} / ${cap}`);
+  }
+
+  /** A barrel's state byte is how full it is, 0-100, for drawing. */
+  private setBarrelFill(s: Structure): void {
+    const fill = Math.round((100 * s.stored!.reduce((a, b) => a + b, 0)) / s.def.storage!);
+    if (fill !== s.state) {
+      s.state = fill;
+      this.resendStatic(s);
+    }
+  }
+
+  /** Weapon racks show their owner's best forged skin. */
+  private updateRacks(p: Player): void {
+    const best = Math.max(...p.skins);
+    for (const s of this.owned.get(p.id) ?? []) {
+      if (!s.def.rack || s.state === best) continue;
+      s.state = best;
+      this.resendStatic(s);
+    }
   }
 
   private placedCounts(ownerId: number): number[] {
@@ -933,15 +1106,17 @@ export class World {
   }
 
   /** Moomoo's rule: nothing may overlap, and enemy blockers keep a zone clear. */
-  private placeProblem(p: Player, x: number, y: number, scale: number): PlaceProblem | null {
+  private placeProblem(p: Player, def: ItemDef, x: number, y: number, scale: number): PlaceProblem | null {
     const terrain = terrainProblem(x, y, scale);
     if (terrain) return terrain;
+    if (def.furniture && !this.settlements.roomAt(x, y, p.id)) return "room";
     const reach = scale + 400; // covers the largest blocker radius
     this.nearby.length = 0;
     this.staticGrid.query(x - reach, y - reach, x + reach, y + reach, this.nearby);
     for (const id of this.nearby) {
       const s = this.statics[id]!;
-      const d2 = (s.x - x) ** 2 + (s.y - y) ** 2;
+      const o = anchor(s, x, y);
+      const d2 = (o.x - x) ** 2 + (o.y - y) ** 2;
       // Trees and bushes count with their trunk, so you can build under the canopy.
       if (d2 < (placeFootprint(s.size, s.radius) + scale) ** 2) return "blocked";
       if (s instanceof Structure && s.def.blockRadius && !this.isAlly(s.ownerId, p) && d2 < (s.def.blockRadius + scale) ** 2) {
@@ -965,10 +1140,21 @@ export class World {
     if (this.statics[s.id] !== s) return;
     this.statics[s.id] = undefined;
     this.structures.delete(s.id);
-    this.staticGrid.remove(s.id, s.x, s.y, s.size);
+    this.staticGrid.remove(s.id, s.x, s.y, s.gridRadius);
     this.owned.get(s.ownerId)?.delete(s);
     const owner = this.players.get(s.ownerId);
     if (owner) owner.statsDirty = true; // the hotbar's "placed / limit" changed
+    if (s.def.node || s.seg || s.def.furniture) this.settlements.markDirty();
+    // A segment can't hang in the air: losing a post takes its segments with it.
+    if (s.def.node) {
+      for (const t of [...this.structures.values()]) if (t.seg && (t.seg.a === s.id || t.seg.b === s.id)) this.removeStructure(t);
+    }
+    // Whoever breaks a barrel takes half of what was in it.
+    const breaker = s.hp <= 0 && s.stored ? this.players.get(s.lastHitBy) : undefined;
+    if (breaker && breaker.id !== s.ownerId) {
+      for (let m = 0; m < s.stored!.length; m++) breaker.materials[m] += Math.floor(s.stored![m] / 2);
+      breaker.statsDirty = true;
+    }
   }
 
   /**
@@ -979,6 +1165,8 @@ export class World {
    */
   private swing(p: Player): void {
     const w = WEAPONS[p.primary];
+    const skin = SKINS[p.skins[p.primary]];
+    const dmg = w.damage * skin.damageMult;
     p.reloadPrimary = reloadTicks(p, p.primary, DT_MS);
     p.flags |= PlayerFlag.Swing;
     const reach = PLAYER_RADIUS + w.range;
@@ -988,8 +1176,9 @@ export class World {
     this.staticGrid.query(p.x - reach, p.y - reach, p.x + reach, p.y + reach, this.nearby);
     for (const id of this.nearby) {
       const s = this.statics[id]!;
-      const dx = s.x - p.x;
-      const dy = s.y - p.y;
+      const o = anchor(s, p.x, p.y);
+      const dx = o.x - p.x;
+      const dy = o.y - p.y;
       const hitRadius = s.radius > 0 ? s.radius : s.size * 0.6;
       if (Math.sqrt(dx * dx + dy * dy) - hitRadius > reach) continue;
       const toTarget = Math.atan2(dy, dx);
@@ -1002,11 +1191,22 @@ export class World {
         if (!blocked) this.gather(p, def.gives, w.gather, def.xp);
       } else {
         const st = s as Structure;
-        if (st.def.gathers !== undefined) {
+        if (st.def.farm) {
+          blocked = !this.harvest(p, st);
+        } else if (st.def.anvil && this.isAlly(st.ownerId, p)) {
+          // Your (or a tribemate's) anvil forges instead of taking damage.
+          const problem = forgeAtAnvil(p, p.primary);
+          if (problem) this.notice(p, problem);
+          else this.updateRacks(p);
+          blocked = problem !== null;
+        } else if (st.def.storage && st.ownerId === p.id) {
+          this.storeInBarrel(p, st);
+        } else if (st.def.gathers !== undefined) {
           blocked = w.gather === 0;
           if (!blocked) this.gather(p, st.def.gathers, w.gather, 4);
         } else if (st.breakable) {
-          st.hp -= w.damage;
+          st.hp -= dmg;
+          st.lastHitBy = p.id;
           if (st.hp <= 0) this.broken.push(st);
         }
       }
@@ -1027,7 +1227,13 @@ export class World {
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       q.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
       q.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
-      this.damage(q, w.damage, p.name, p);
+      this.damage(q, dmg, p.name, p);
+      if (skin.bleedDps > 0 && q.hp > 0) {
+        // Moomoo's ruby weapons make the target bleed; it reuses the poison timer.
+        q.poisonDps = skin.bleedDps;
+        q.poisonTicks = skin.bleedSeconds * TICK_RATE;
+        q.poisonBy = p.name;
+      }
     }
 
     this.nearby.length = 0;
@@ -1042,7 +1248,7 @@ export class World {
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       a.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
       a.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
-      this.damageAnimal(a, w.damage, p, p.x, p.y);
+      this.damageAnimal(a, dmg, p, p.x, p.y);
     }
   }
 
@@ -1097,8 +1303,38 @@ export class World {
     }
   }
 
+  /**
+   * A ripe farm plot gives its food to whoever hits it and starts over (the
+   * design doc: fence it in if you don't want passers-by taking it).
+   * Returns false if it isn't ripe yet.
+   */
+  private harvest(p: Player, s: Structure): boolean {
+    const farm = s.def.farm!;
+    if (s.state < farm.stages) return false;
+    this.gather(p, Material.Food, farm.food, farm.xp / farm.food);
+    s.state = 0;
+    s.growTicks = 0;
+    this.resendStatic(s);
+    return true;
+  }
+
+  /** Makes every client that knows this object receive it again, with its new state. */
+  private resendStatic(s: StaticEntity): void {
+    for (const c of this.connections) c.knownStatics.delete(s.id);
+  }
+
   /** Phase 5: things that happen over time. */
   private worldSystems(): void {
+    for (const s of this.structures.values()) {
+      const farm = s.def.farm;
+      if (!farm || s.state >= farm.stages) continue;
+      if (++s.growTicks >= farm.stageSeconds * TICK_RATE) {
+        s.state++;
+        s.growTicks = 0;
+        this.resendStatic(s);
+      }
+    }
+
     // Windmills pay their owner once per second.
     if (this.tickNo % TICK_RATE === 0) {
       for (const s of this.structures.values()) {
@@ -1145,6 +1381,15 @@ export class World {
       conn.send(encodeDied(this.writer, { killer: p.lastHitBy }));
     }
     this.deaths.length = 0;
+  }
+
+  /** Recomputes rooms after building changes and tells every client what changed. */
+  private updateSettlements(): void {
+    const st = this.settlements;
+    st.update();
+    for (const r of st.added) for (const c of this.connections) c.send(encodeRoomAdd(this.writer, r));
+    for (const id of st.removed) for (const c of this.connections) c.send(encodeRoomRemove(this.writer, id));
+    st.added.length = st.removed.length = 0;
   }
 
   /** Hidden traps are only sent to their owner until they catch someone. */
@@ -1211,6 +1456,7 @@ export class World {
           hp: Math.max(0, p.hp), maxHp: p.maxHp, age: p.age, xp: p.xp, maxXp: p.maxXp,
           kills: p.kills, materials: p.materials, items: p.items,
           primary: p.primary, secondary: p.secondary, cls: p.cls, placed: this.placedCounts(p.id),
+          skins: p.skins,
         }));
       }
       if (p && p.upgradesDirty) {
@@ -1248,4 +1494,29 @@ export function sweepCircle(px: number, py: number, dx: number, dy: number, cx: 
   if (a === 0 || disc < 0) return Infinity;
   const t = (-b - Math.sqrt(disc)) / (2 * a);
   return t >= 0 && t <= 1 ? t : Infinity;
+}
+
+/** sweepCircle for a capsule: a segment a-b thickened by r (settlement walls). */
+export function sweepCapsule(
+  px: number, py: number, dx: number, dy: number, ax: number, ay: number, bx: number, by: number, r: number,
+): number {
+  const o = { x: 0, y: 0 };
+  closestOnSegment(ax, ay, bx, by, px, py, o);
+  if ((px - o.x) ** 2 + (py - o.y) ** 2 <= r * r) return 0;
+  // The rounded ends, then the two long sides (lines offset by r).
+  let best = Math.min(sweepCircle(px, py, dx, dy, ax, ay, r), sweepCircle(px, py, dx, dy, bx, by, r));
+  const ux = bx - ax;
+  const uy = by - ay;
+  const len = Math.hypot(ux, uy);
+  const den = dx * uy - dy * ux;
+  if (len === 0 || den === 0) return best;
+  for (const side of [-1, 1]) {
+    // Solve p + t*d = q + s*u for the side line through q (Cramer's rule).
+    const wx = ax + (-uy / len) * r * side - px;
+    const wy = ay + (ux / len) * r * side - py;
+    const t = (wx * uy - wy * ux) / den;
+    const sp = (wx * dy - wy * dx) / den;
+    if (t >= 0 && t <= 1 && sp >= 0 && sp <= 1) best = Math.min(best, t);
+  }
+  return best;
 }

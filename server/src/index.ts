@@ -107,6 +107,9 @@ wss.on("connection", (ws: WebSocket) => {
         case ClientMsg.Lead:
           conn.pendingLead = true;
           break;
+        case ClientMsg.PlaceSegment:
+          conn.pendingSegment = { item: msg.item, a: msg.a, b: msg.b };
+          break;
       }
     } catch {
       conn.kick("malformed message");

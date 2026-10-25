@@ -21,6 +21,8 @@ export interface StaticObject {
   size: number;
   angle: number;
   ownerId: number;
+  /** Per-object state from the server, e.g. a farm plot's growth stage. */
+  state: number;
   /** Wiggle when hit: direction and the time it started (performance.now()). */
   wiggleAngle: number;
   wiggleStart: number;
@@ -36,6 +38,7 @@ export interface RenderPlayer {
   weapon: number;
   held: number;
   cls: number;
+  weaponSkin: number;
   name: string;
   skin: number;
   /** Server time (ms) of this player's most recent swing, and which hand. */
@@ -83,9 +86,19 @@ export interface ProjectileObject {
 
 const MAX_BUFFERED = 40;
 
+/** A settlement room from the server: floor and roof polygon. */
+export interface Room {
+  id: number;
+  ownerId: number;
+  roofed: boolean;
+  points: number[];
+}
+
 export class GameState {
   myId: number | null = null;
   alive = false;
+  /** Settlement rooms, all of them (the server sends every one). */
+  readonly rooms = new Map<number, Room>();
 
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
@@ -100,6 +113,7 @@ export class GameState {
     items: [...STARTING_ITEMS],
     primary: WeaponId.Fists, secondary: NO_WEAPON, cls: ClassId.None,
     placed: new Array<number>(GROUP_LIMITS.length).fill(0),
+    skins: [],
   };
   upgrades: UpgradesMsg = { points: 0, options: [] };
   leaderboard: LeaderboardEntry[] = [];
@@ -207,6 +221,7 @@ export class GameState {
         weapon: pb.weapon,
         held: pb.held,
         cls: pb.cls,
+        weaponSkin: pb.weaponSkin,
         name: info?.name ?? "",
         skin: info?.skin ?? 0,
         swingTime: swing?.time ?? -1e9,
@@ -246,6 +261,7 @@ export class GameState {
     this.snapshots.length = 0;
     this.statics.clear();
     this.projectiles.clear();
+    this.rooms.clear();
     this.infos.clear();
     this.swings.clear();
     this.clockOffset = null;
