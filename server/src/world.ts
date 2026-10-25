@@ -4,7 +4,7 @@
 // 20 times per second.
 
 import {
-  ANIMALS, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
+  ANIMALS, ARENA, ARENA_ENABLED, Behavior, BossAction, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
   ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, Move, NO_STATIC, PLAYER_ACCEL,
   PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES, RIVER_BOTTOM, RIVER_CURRENT,
   RIVER_SPEED_MULT, RIVER_TOP, SKIN_COLORS, SNOW_SPEED_MULT, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
@@ -23,7 +23,8 @@ import {
 import { Tribes } from "./tribes.ts";
 import { CHEST_REACH, storeInChest, takeFromChest } from "./chest.ts";
 import {
-  LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, isHome, keepHome, moveAnimal, onAnimalHurt, thinkAnimal, type AnimalWorld,
+  LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, isHome, keepHome, moveAnimal, onAnimalHurt, stunCharger, thinkAnimal,
+  type AnimalWorld,
 } from "./animals.ts";
 import type { Connection } from "./connection.ts";
 import { Animal, Player, Projectile, Resource, Structure, anchor, type StaticEntity } from "./entities.ts";
@@ -64,6 +65,12 @@ const TURRET_SHOT_SPEED = 1500;
 const PLATFORM_BRIDGES = true;
 /** How far from the coastline the sea stops you (the client draws a beach there). */
 const COAST_MARGIN = 25;
+/**
+ * Animals further than this from every player (bots and NPCs count) stand
+ * still: nobody is close enough to see them move, and on a quiet server they
+ * are most of the tick's work. 0 keeps every animal awake.
+ */
+const ANIMAL_SLEEP_RANGE = 2600;
 /** A killed animal comes back (somewhere else in its biome) after this long. */
 const ANIMAL_RESPAWN_TICKS = 30 * TICK_RATE;
 
@@ -114,8 +121,10 @@ export class World {
   private readonly playerGrid = new SpatialGrid(MAP_SIZE, CELL_SIZE);
   private readonly animalGrid = new SpatialGrid(MAP_SIZE, CELL_SIZE);
   private nextAnimalId = 1;
-  /** Animals waiting to respawn: kind and the tick they come back. */
-  private readonly animalRespawns: { kind: AnimalKindT; tick: number }[] = [];
+  /** Animals waiting to respawn: kind, the tick they come back, and their arena slot (-1 for anywhere in the biome). */
+  private readonly animalRespawns: { kind: AnimalKindT; tick: number; slot: number }[] = [];
+  /** The Sun Pit and its bosses (data/arena.ts): only on the default map. */
+  readonly hasArena: boolean;
   private readonly deadAnimals: Animal[] = [];
   private readonly visibleAnimals: Animal[] = [];
   /** What animals.ts may ask of the world. */
@@ -157,6 +166,7 @@ export class World {
   constructor({ seed, sandbox = false, animals = true, map, bots }: WorldOptions = {}) {
     seed ??= map?.seed ?? 1337;
     this.sandbox = sandbox;
+    this.hasArena = ARENA_ENABLED && !map;
     this.map = map ?? null;
     this.resources = map ? mapResources(map, seed) : generateResources(seed);
     for (const r of this.resources) {
@@ -176,6 +186,7 @@ export class World {
       players: this.players,
       nearestPlayer: (x, y, range) => this.nearestPlayer(x, y, range),
       animalAttack: (a, t) => this.animalAttack(a, t),
+      bossSwing: (a) => this.bossSwing(a),
     };
     if (animals && map?.animals) {
       for (const a of map.animals) {
@@ -192,6 +203,7 @@ export class World {
           left -= group;
         }
       });
+      if (this.hasArena) ARENA.spawns.forEach((_, slot) => this.spawnArenaAnimal(slot));
     }
 
     if (map) {
@@ -331,6 +343,20 @@ export class World {
     const a = createAnimal(this.nextAnimalId, kind, x, y, this.rand);
     this.nextAnimalId = (this.nextAnimalId % 65535) + 1;
     this.animals.set(a.id, a);
+    // In the grid right away, so a player next to it wakes it this very tick.
+    this.animalGrid.insert(a.id, a.x, a.y, ANIMALS[kind].radius);
+    return a;
+  }
+
+  /** Puts arena boss `slot` (a row of ARENA.spawns) at its spot, tied to it by the leash. */
+  spawnArenaAnimal(slot: number): Animal {
+    const sp = ARENA.spawns[slot];
+    const x = ARENA.x + sp.at[0], y = ARENA.y + sp.at[1];
+    const a = this.spawnAnimal(sp.kind, x, y);
+    a.homeX = x;
+    a.homeY = y;
+    a.leash = ARENA.leash;
+    a.arenaSlot = slot;
     return a;
   }
 
@@ -408,15 +434,17 @@ export class World {
     if (a.hp <= 0) return;
     a.hp -= amount;
     this.sendDamageTextAt(a.x, a.y - ANIMALS[a.kind].radius, amount);
-    onAnimalHurt(a, source, fromX, fromY);
+    onAnimalHurt(a, source, fromX, fromY, this.tickNo);
     if (a.hp > 0) return;
     this.deadAnimals.push(a);
     if (source) {
-      // Moomoo hands the meat straight to the killer.
+      // Moomoo hands the meat straight to the killer, and a boss's gold to whoever lands the last hit.
       const def = ANIMALS[a.kind];
       source.materials[Material.Food] += def.food;
+      for (const [m, n] of def.loot ?? []) source.materials[m] += n;
       this.addXp(source, def.xp);
       source.statsDirty = true;
+      if (def.title) this.notice(source, `You defeated ${def.title}!`);
     }
   }
 
@@ -427,7 +455,23 @@ export class World {
 
   /** Think, move, and keep the animal grid current. */
   private updateAnimals(): void {
+    // Wake whatever is near a player; the grid is last tick's, which is close enough.
+    const r = ANIMAL_SLEEP_RANGE;
+    if (r) {
+      for (const p of this.players.values()) {
+        this.nearby.length = 0;
+        this.animalGrid.query(p.x - r, p.y - r, p.x + r, p.y + r, this.nearby);
+        for (const id of this.nearby) {
+          const a = this.animals.get(id);
+          if (a) a.awakeTick = this.tickNo;
+        }
+      }
+    }
     for (const a of this.animals.values()) {
+      if (this.asleep(a)) {
+        a.vx = a.vy = 0;
+        continue;
+      }
       if (a.trappedBy && !this.structures.has(a.trappedBy)) a.trappedBy = 0;
       thinkAnimal(a, this.animalWorld);
       if (a.trappedBy) a.vx = a.vy = 0;
@@ -441,10 +485,17 @@ export class World {
     for (const a of this.animals.values()) this.animalGrid.insert(a.id, a.x, a.y, ANIMALS[a.kind].radius);
   }
 
+  /** Far from every player (see ANIMAL_SLEEP_RANGE). A led or charging animal never sleeps. */
+  private asleep(a: Animal): boolean {
+    return ANIMAL_SLEEP_RANGE > 0 && a.awakeTick !== this.tickNo && !a.leaderId && a.action === BossAction.None;
+  }
+
   /** Animals bump into solid things and players; spikes hurt them, crediting the spike's owner. */
   private resolveAnimalCollisions(): void {
     for (const a of this.animals.values()) {
-      const r = ANIMALS[a.kind].radius;
+      if (this.asleep(a)) continue; // it didn't move, and nobody is near enough to touch it
+      const def = ANIMALS[a.kind];
+      const r = def.radius;
       const home = isHome(a);
       this.nearby.length = 0;
       this.staticGrid.query(a.x - r, a.y - r, a.x + r, a.y + r, this.nearby);
@@ -458,7 +509,7 @@ export class World {
         if (s.radius === 0) {
           // Pit traps catch animals too, except one you (or an ally) are leading.
           const tr = s.size + r;
-          if (s instanceof Structure && s.def.trap && !a.trappedBy && !this.ledBy(a, s.ownerId) && dx * dx + dy * dy < tr * tr) {
+          if (s instanceof Structure && s.def.trap && !a.trappedBy && !def.noTrap && !this.ledBy(a, s.ownerId) && dx * dx + dy * dy < tr * tr) {
             a.trappedBy = s.id;
             this.revealTrap(s);
           }
@@ -467,9 +518,17 @@ export class World {
         const min = r + s.radius;
         const d2 = dx * dx + dy * dy;
         if (d2 >= min * min) continue;
+        if (a.action === BossAction.Dash && this.ram(a, s)) continue;
         const d = Math.sqrt(d2) || 0.0001;
         a.x += (dx / d) * (min - d);
         a.y += (dy / d) * (min - d);
+        // Bosses wreck what they push against, spikes included, as moomoo's do.
+        if (def.buildingContactDamage && s instanceof Structure && s.breakable && !this.broken.includes(s)
+          && this.tickNo - a.lastRamTick >= TICK_RATE) {
+          a.lastRamTick = this.tickNo;
+          s.hp -= def.buildingContactDamage;
+          if (s.hp <= 0) this.broken.push(s);
+        }
         if (s instanceof Structure && s.def.damage && !this.ledBy(a, s.ownerId) && this.tickNo - a.lastStingTick >= STING_COOLDOWN_TICKS) {
           a.lastStingTick = this.tickNo;
           a.vx += (dx / d) * SPIKE_KNOCKBACK;
@@ -488,6 +547,13 @@ export class World {
         const d2 = dx * dx + dy * dy;
         if (d2 >= min * min) continue;
         const d = Math.sqrt(d2) || 0.0001;
+        if (a.action === BossAction.Dash && !a.dashHits.includes(p.id)) this.chargeHit(a, p);
+        if (def.title) {
+          // Bosses and the urn are too heavy to shove: the player gives way.
+          p.x += (dx / d) * (min - d);
+          p.y += (dy / d) * (min - d);
+          continue;
+        }
         const half = (min - d) / 2;
         a.x -= (dx / d) * half;
         a.y -= (dy / d) * half;
@@ -503,14 +569,77 @@ export class World {
       if (!this.animals.delete(a.id)) continue;
       const leader = a.leaderId ? this.players.get(a.leaderId) : undefined;
       if (leader) leader.leading = 0;
-      this.animalRespawns.push({ kind: a.kind, tick: this.tickNo + ANIMAL_RESPAWN_TICKS });
+      const wait = a.arenaSlot >= 0 ? ARENA.spawns[a.arenaSlot].respawnSeconds * TICK_RATE : ANIMAL_RESPAWN_TICKS;
+      this.animalRespawns.push({ kind: a.kind, tick: this.tickNo + wait, slot: a.arenaSlot });
     }
     this.deadAnimals.length = 0;
     for (let i = this.animalRespawns.length - 1; i >= 0; i--) {
-      if (this.animalRespawns[i].tick > this.tickNo) continue;
-      this.spawnAnimalGroup(this.animalRespawns[i].kind, 1);
+      const r = this.animalRespawns[i];
+      if (r.tick > this.tickNo) continue;
+      if (r.slot >= 0) this.spawnArenaAnimal(r.slot);
+      else this.spawnAnimalGroup(r.kind, 1);
       this.animalRespawns.splice(i, 1);
     }
+  }
+
+  /**
+   * A charging boss ran into `s`. Buildings take a hit and, if they break, the
+   * boss keeps going (returns true: no push-back). Anything that stands (a
+   * rock, a tree, a cactus, a sturdy wall) stops it cold and stuns it.
+   */
+  private ram(a: Animal, s: StaticEntity): boolean {
+    const c = ANIMALS[a.kind].charge!;
+    if (s instanceof Structure && s.breakable && !this.broken.includes(s)) {
+      s.hp -= c.buildingDamage;
+      if (s.hp <= 0) {
+        this.broken.push(s);
+        return true;
+      }
+    } else if (s instanceof Structure && this.broken.includes(s)) {
+      return true;
+    }
+    stunCharger(a);
+    return false;
+  }
+
+  /** A Brute's swipe lands: everyone and every breakable building in the arc in front of it. */
+  private bossSwing(a: Animal): void {
+    const def = ANIMALS[a.kind];
+    const c = def.swing!;
+    const reach = def.radius + c.reach;
+    const inArc = (x: number, y: number, r: number) =>
+      Math.hypot(x - a.x, y - a.y) - r <= reach && Math.abs(angleDiff(a.chargeAngle, Math.atan2(y - a.y, x - a.x))) <= c.arc / 2;
+    this.nearby.length = 0;
+    this.playerGrid.query(a.x - reach, a.y - reach, a.x + reach, a.y + reach, this.nearby);
+    for (const id of this.nearby) {
+      const p = this.players.get(id);
+      if (!p || p.hp <= 0 || !inArc(p.x, p.y, PLAYER_RADIUS)) continue;
+      const away = Math.atan2(p.y - a.y, p.x - a.x);
+      p.vx += Math.cos(away) * c.knockback;
+      p.vy += Math.sin(away) * c.knockback;
+      this.damage(p, c.damage, def.title ?? `a ${def.name.toLowerCase()}`, null);
+    }
+    this.nearby.length = 0;
+    this.staticGrid.query(a.x - reach, a.y - reach, a.x + reach, a.y + reach, this.nearby);
+    for (const id of this.nearby) {
+      const s = this.statics[id];
+      if (!(s instanceof Structure) || !s.breakable || this.broken.includes(s)) continue;
+      const o = anchor(s, a.x, a.y);
+      if (!inArc(o.x, o.y, Math.max(s.radius, s.size * 0.5))) continue;
+      s.hp -= c.buildingDamage;
+      if (s.hp <= 0) this.broken.push(s);
+    }
+  }
+
+  /** A charging boss ran over a player: big damage, and they go flying along its path. */
+  private chargeHit(a: Animal, p: Player): void {
+    const def = ANIMALS[a.kind];
+    const c = def.charge!;
+    a.dashHits.push(p.id);
+    const side = Math.atan2(p.y - a.y, p.x - a.x);
+    p.vx += (Math.cos(a.chargeAngle) + Math.cos(side)) * 0.5 * c.knockback;
+    p.vy += (Math.sin(a.chargeAngle) + Math.sin(side)) * 0.5 * c.knockback;
+    this.damage(p, c.damage, def.title ?? `a ${def.name.toLowerCase()}`, null);
   }
 
   // ------------------------------------------------------------------ connections
@@ -518,7 +647,7 @@ export class World {
   addConnection(conn: Connection): void {
     conn.id = this.allocPlayerId();
     this.connections.add(conn);
-    conn.send(encodeMapInfo(this.writer, { coast: this.map?.coast?.flat() ?? [] }));
+    conn.send(encodeMapInfo(this.writer, { coast: this.map?.coast?.flat() ?? [], arena: this.hasArena }));
     for (const r of this.settlements.rooms.values()) conn.send(encodeRoomAdd(this.writer, r));
     conn.send(encodeTribes(this.writer, this.tribeInfos()));
   }

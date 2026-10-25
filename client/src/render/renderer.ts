@@ -7,12 +7,13 @@
 // camera point is at the centre of the screen.
 
 import {
-  Biome, DESERT_START, ITEMS, MAP_SIZE, PLACE_GAP, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
+  ANIMALS, Biome, DESERT_START, ITEMS, MAP_SIZE, PLACE_GAP, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
   VIEW_HEIGHT, VIEW_WIDTH, findPlacement, isBuilding, isStructureKind, placeFootprint, terrainProblem,
   MAX_SEGMENT_GAP, closestOnSegment,
 } from "@upperworld/shared";
 import { inRoom, type GameState, type RenderAnimal, type RenderPlayer, type Room, type StaticObject } from "../state.ts";
 import { drawAnimal, drawAnimalHealth, drawLead } from "./animals.ts";
+import { bossShake, drawArenaFloor, drawBossLabel, drawBossOver, drawBossUnder } from "./arena.ts";
 import { GROUND_COLORS, OUT_OF_MAP, SEA } from "./colors.ts";
 import { drawSea } from "./coast.ts";
 import { drawNameAndHealth, drawPlayer } from "./player.ts";
@@ -86,6 +87,7 @@ export class Renderer {
 
     this.drawGround(left, top, halfW * 2, halfH * 2);
     drawSea(ctx, state.coast, left, top, halfW * 2, halfH * 2);
+    if (state.arena) drawArenaFloor(ctx, left, top, halfW * 2, halfH * 2);
 
     // Sort statics into layers, skipping anything off screen.
     this.myId = state.myId;
@@ -115,7 +117,12 @@ export class Renderer {
       const leader = a.leaderId ? players.find((p) => p.id === a.leaderId) : undefined;
       if (leader) drawLead(ctx, leader.x, leader.y, a.x, a.y);
     }
-    for (const a of animals) drawAnimal(ctx, a.kind, a.x, a.y, a.angle);
+    for (const a of animals) {
+      if (a.action) drawBossUnder(ctx, a.kind, a.x, a.y, a.angle, a.action, now);
+      const shake = bossShake(a.action, now);
+      drawAnimal(ctx, a.kind, a.x + shake, a.y, a.angle);
+      if (a.action) drawBossOver(ctx, a.kind, a.x, a.y, a.angle, a.action, now);
+    }
     if (me && state.alive) {
       this.drawPlacementGhost(state, me);
       this.drawSegmentPreview(state);
@@ -126,7 +133,10 @@ export class Renderer {
     for (const r of this.rooms) if (r.ownerId !== state.myId) drawRoof(ctx, r.points);
     for (const s of this.mills) this.drawBlades(s, now);
     this.drawProjectiles(state, renderTime);
-    for (const a of animals) drawAnimalHealth(ctx, a.kind, a.x, a.y, a.hpPercent);
+    for (const a of animals) {
+      if (ANIMALS[a.kind].title) drawBossLabel(ctx, a.kind, a.x, a.y, a.hpPercent);
+      else drawAnimalHealth(ctx, a.kind, a.x, a.y, a.hpPercent);
+    }
     for (const p of players) {
       // Someone under a stranger's roof is hidden, name and all.
       const hidden = this.rooms.some((r) => r.ownerId !== state.myId && inRoom(r, p.x, p.y));

@@ -16,8 +16,8 @@ const minutes = (world: World, m: number, until?: () => boolean) => {
   }
 };
 /** Only this role, n of them, all joining at once. */
-const only = (role: string, n: number, seed = 7) =>
-  new World({ seed, bots: { count: n, staggerTicks: 1, roles: Object.fromEntries(ROLE_TABLE.map((r) => [r.name, r.name === role ? 1 : 0])) } });
+const only = (role: string, n: number, seed = 7, animals = true) =>
+  new World({ seed, animals, bots: { count: n, staggerTicks: 1, roles: Object.fromEntries(ROLE_TABLE.map((r) => [r.name, r.name === role ? 1 : 0])) } });
 const bots = (world: World) => world.bots!.list;
 const body = (b: Bot) => b.conn.player!;
 
@@ -54,7 +54,8 @@ describe("bots", () => {
   });
 
   it("show up on the leaderboard like anyone else", () => {
-    const world = only("farmer", 2);
+    // No animals: a bull that happens to spawn beside a bot shouldn't decide a leaderboard test.
+    const world = only("farmer", 2, 7, false);
     const me = connect(world, "me");
     minutes(world, 0.2);
     const board = me.received.filter((m) => m.type === ServerMsg.Leaderboard).at(-1);

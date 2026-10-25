@@ -55,7 +55,7 @@ describe("server messages", () => {
 
   it("Snapshot round-trips players, infos, adds and removes", () => {
     const player = { id: 7, x: 1043.6, y: 877.2, angle: 2, hp: 37, maxHp: 100, weapon: 0, held: 1, flags: 1, cls: 5, weaponSkin: 3, hat: 22, name: "A", skin: 2 };
-    const cow = { id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hp: 200, leaderId: 7 };
+    const cow = { id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hp: 200, leaderId: 7, action: 3 };
     const res = { id: 300, kind: 70, x: 100, y: 14400, size: 55, angle: q(1), ownerId: 7, state: 2 };
     const m = decodeServerMessage(encodeSnapshot(w, 123456, [player], [player], [cow], [res], [1, 2, 65535]));
     expect(m).toEqual({
@@ -63,7 +63,7 @@ describe("server messages", () => {
       tick: 123456,
       playerInfos: [{ id: 7, name: "A", skin: 2 }],
       players: [{ id: 7, x: 1044, y: 877, angle: q(2), hpPercent: 37, weapon: 0, held: 1, flags: 1, cls: 5, weaponSkin: 3, hat: 22 }],
-      animals: [{ id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hpPercent: 50, leaderId: 7 }],
+      animals: [{ id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hpPercent: 50, leaderId: 7, action: 3 }],
       staticAdds: [res],
       staticRemoves: [1, 2, 65535],
     });
@@ -118,8 +118,8 @@ describe("server messages", () => {
     expect(decodeServerMessage(encodeTribeRequest(w, { id: 9, name: "Ana" }))).toEqual({ type: ServerMsg.TribeRequest, id: 9, name: "Ana" });
     expect(decodeServerMessage(encodeChatLine(w, { id: 9, text: "hi" }))).toEqual({ type: ServerMsg.Chat, id: 9, text: "hi" });
     expect(decodeServerMessage(encodeAllies(w, [100, 200, 300, 400]))).toEqual({ type: ServerMsg.Allies, points: [100, 200, 300, 400] });
-    expect(decodeServerMessage(encodeMapInfo(w, { coast: [100, 200, 14000, 300, 7000, 9000] }))).toEqual({ type: ServerMsg.MapInfo, coast: [100, 200, 14000, 300, 7000, 9000] });
-    expect(decodeServerMessage(encodeMapInfo(w, { coast: [] }))).toEqual({ type: ServerMsg.MapInfo, coast: [] });
+    expect(decodeServerMessage(encodeMapInfo(w, { coast: [100, 200, 14000, 300, 7000, 9000], arena: false }))).toEqual({ type: ServerMsg.MapInfo, coast: [100, 200, 14000, 300, 7000, 9000], arena: false });
+    expect(decodeServerMessage(encodeMapInfo(w, { coast: [], arena: true }))).toEqual({ type: ServerMsg.MapInfo, coast: [], arena: true });
     expect(decodeServerMessage(encodeHats(w, { equipped: 22, owned: [1, 2, 22] }))).toEqual({ type: ServerMsg.Hats, equipped: 22, owned: [1, 2, 22] });
   });
 

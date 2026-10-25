@@ -836,7 +836,8 @@ export class Bot {
     this.w.animalsNear(p.x, p.y, bestD, near);
     for (const a of near) {
       const def = ANIMALS[a.kind];
-      if ((def.behavior === Behavior.Hostile) !== hostile || a.leaderId) continue;
+      // Bosses are for players to plan for, not something a bot wanders into.
+      if ((def.behavior === Behavior.Hostile) !== hostile || a.leaderId || def.title) continue;
       const d = Math.hypot(a.x - p.x, a.y - p.y);
       if (d < bestD) { best = a; bestD = d; }
     }

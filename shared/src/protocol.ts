@@ -198,7 +198,7 @@ export interface PlayerStateLike {
   id: number; x: number; y: number; angle: number;
   hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number; weaponSkin: number; hat: number;
 }
-export interface AnimalLike { id: number; kind: number; x: number; y: number; angle: number; hp: number; leaderId: number }
+export interface AnimalLike { id: number; kind: number; x: number; y: number; angle: number; hp: number; leaderId: number; action: number }
 export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number; state: number }
 
 /** One player as the client sees it. */
@@ -212,8 +212,8 @@ export interface PlayerState {
   hat: number;
 }
 export interface PlayerInfo { id: number; name: string; skin: number }
-/** An animal in view. `leaderId` is the player leading it, 0 if none. */
-export interface AnimalState { id: number; kind: number; x: number; y: number; angle: number; hpPercent: number; leaderId: number }
+/** An animal in view. `leaderId` is the player leading it, 0 if none. `action` is a boss's BossAction (0 for others). */
+export interface AnimalState { id: number; kind: number; x: number; y: number; angle: number; hpPercent: number; leaderId: number; action: number }
 /** A resource node or a building. `ownerId` is the builder's player id, 0 for nature. */
 export interface StaticState {
   id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number;
@@ -341,7 +341,7 @@ export function encodeSnapshot(
   w.u16(animals.length);
   for (const a of animals) {
     w.u16(a.id).u8(a.kind).u16(pos(a.x)).u16(pos(a.y)).u8(quantizeAngle(a.angle))
-      .u8(Math.ceil((clamp(a.hp, 0, ANIMALS[a.kind].hp) / ANIMALS[a.kind].hp) * 100)).u16(a.leaderId);
+      .u8(Math.ceil((clamp(a.hp, 0, ANIMALS[a.kind].hp) / ANIMALS[a.kind].hp) * 100)).u16(a.leaderId).u8(a.action);
   }
   w.u16(adds.length);
   for (const s of adds) {
@@ -444,11 +444,13 @@ export function encodeChatLine(w: BinaryWriter, m: ChatMsg): Uint8Array {
 
 /** Tribe members' positions, flat [x0, y0, x1, y1, ...]. */
 /** `coast` is a flat [x0, y0, x1, y1, ...] polygon; empty means no sea. */
-export interface MapInfoMsg { coast: number[] }
+/** `arena`: this server has the Sun Pit (data/arena.ts), so the client draws its floor and minimap mark. */
+export interface MapInfoMsg { coast: number[]; arena: boolean }
 
 export function encodeMapInfo(w: BinaryWriter, m: MapInfoMsg): Uint8Array {
   w.reset().u8(ServerMsg.MapInfo).u16(m.coast.length / 2);
   for (const v of m.coast) w.u16(pos(v));
+  w.u8(m.arena ? 1 : 0);
   return w.finish();
 }
 
@@ -485,7 +487,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u16(); n > 0; n--) {
         animals.push({
           id: r.u16(), kind: r.u8(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()),
-          hpPercent: r.u8(), leaderId: r.u16(),
+          hpPercent: r.u8(), leaderId: r.u16(), action: r.u8(),
         });
       }
       const staticAdds: StaticState[] = [];
@@ -580,7 +582,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
     case ServerMsg.MapInfo: {
       const coast: number[] = [];
       for (let n = r.u16() * 2; n > 0; n--) coast.push(r.u16());
-      return { type, coast };
+      return { type, coast, arena: r.u8() === 1 };
     }
     default:
       throw new RangeError(`unknown server message ${type}`);

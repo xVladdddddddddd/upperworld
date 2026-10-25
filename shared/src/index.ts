@@ -14,3 +14,4 @@ export * from "./placement.ts";
 export * from "./settlement.ts";
 export * from "./map/types.ts";
 export * from "./map/helpers.ts";
+export * from "./data/arena.ts";

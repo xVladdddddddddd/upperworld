@@ -3,7 +3,7 @@
 // one fixed "shape", much like a C++ struct, and property access stays fast.
 
 import {
-  BASE_MAX_XP, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
+  BASE_MAX_XP, BossAction, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
   PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WEAPONS, WeaponId,
   closestOnSegment, type AnimalKindT, type ChestSlot, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
@@ -267,7 +267,7 @@ export class Projectile {
 }
 
 /** What an animal is doing; see animals.ts. */
-export const AnimalState = { Wander: 0, Flee: 1, Chase: 2 } as const;
+export const AnimalState = { Wander: 0, Flee: 1, Chase: 2, ReturnHome: 3 } as const;
 
 /** A moving creature. Like Player, every field is set in the same order so V8 keeps one shape. */
 export class Animal {
@@ -290,6 +290,25 @@ export class Animal {
   leaderId = 0;
   /** The pit trap holding it, or 0. */
   trappedBy = 0;
+  /** Bosses: where it spawned and how far it will chase from there (0 = no leash). */
+  homeX = 0;
+  homeY = 0;
+  leash = 0;
+  /** Its row in ARENA.spawns, or -1 for an ordinary animal. */
+  arenaSlot = -1;
+  /** A Charger's attack step (BossAction), ticks left in it, and the locked dash direction. */
+  action: number = BossAction.None;
+  actionTicks = 0;
+  chargeAngle = 0;
+  /** Players this dash already hit. */
+  readonly dashHits: number[] = [];
+  /** Last tick it damaged a building just by pushing against it (buildingContactDamage). */
+  lastRamTick = -1000;
+  /** The last tick a player was near enough to keep it awake (World's ANIMAL_SLEEP_RANGE). */
+  awakeTick = -1;
+  /** Hits taken recently, for fleeAfterHits, and the tick the count started. */
+  recentHits = 0;
+  recentHitsTick = 0;
 
   constructor(
     readonly id: number,

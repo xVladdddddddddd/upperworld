@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  ANIMALS, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, SNOW_END, ServerMsg, TICK_RATE,
+  ANIMALS, ARENA, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, SNOW_END, ServerMsg, TICK_RATE,
   WeaponId, biomeAt, decodeClientMessage, encodeLead, BinaryWriter,
 } from "@upperworld/shared";
 import { AnimalState } from "../src/entities.ts";
@@ -31,11 +31,16 @@ describe("spawning", () => {
       const biome = biomeAt(a.y);
       expect(biome).toBe(ANIMALS[a.kind].biome);
     }
-    ANIMALS.forEach((def, kind) => expect(counts.get(kind)).toBe(def.count));
+    // Bosses (count 0) live only in the Sun Pit, one per arena spawn.
+    ANIMALS.forEach((def, kind) => expect(counts.get(kind) ?? 0).toBe(def.count + ARENA.spawns.filter((sp) => sp.kind === kind).length));
   });
 
   it("animals are not fenced into their biome: a cow can wander into the snow", () => {
     const world = new World({ animals: false });
+    // Someone nearby, or the cow would sleep (animals far from every player stand still).
+    const c = connect(world);
+    c.player.x = 3600;
+    c.player.y = SNOW_END + 60;
     const cow = world.spawnAnimal(AnimalKind.Cow, 3000, SNOW_END + 60);
     cow.state = AnimalState.Wander;
     cow.moving = true;
@@ -43,6 +48,23 @@ describe("spawning", () => {
     cow.timer = 1000;
     run(world, 3 * TICK_RATE);
     expect(cow.y).toBeLessThan(SNOW_END);
+  });
+
+  it("far from every player, they stand still; one walking up wakes them", () => {
+    const world = new World({ animals: false });
+    const c = connect(world);
+    const [x, y] = clearSpot(world, 300);
+    c.player.x = x;
+    c.player.y = y + 5000;
+    const cow = world.spawnAnimal(AnimalKind.Cow, x, y);
+    cow.state = AnimalState.Wander;
+    cow.moving = true;
+    cow.timer = 1000;
+    run(world, TICK_RATE);
+    expect([cow.x, cow.y]).toEqual([x, y]);
+    c.player.y = y + 400;
+    run(world, TICK_RATE);
+    expect(Math.hypot(cow.x - x, cow.y - y)).toBeGreaterThan(5);
   });
 
   it("can be switched off", () => {

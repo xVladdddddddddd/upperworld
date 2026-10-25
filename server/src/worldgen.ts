@@ -3,8 +3,8 @@
 // server start with the same map, which helps when reproducing bugs.
 
 import {
-  DESERT_START, MAP_SIZE, RESOURCES, RIVER_BOTTOM, RIVER_TOP, ResourceKind, SNOW_END,
-  createRng, type ResourceKindId,
+  ARENA, ARENA_ENABLED, DESERT_START, MAP_SIZE, RESOURCES, RIVER_BOTTOM, RIVER_TOP, ResourceKind, SNOW_END,
+  arenaExtent, arenaRocks, createRng, type ResourceKindId,
 } from "@upperworld/shared";
 import { Resource } from "./entities.ts";
 import { SpatialGrid } from "./grid.ts";
@@ -21,17 +21,28 @@ const SOUTH_GRASS: Band = { y0: RIVER_BOTTOM + 100, y1: DESERT_START };
 const DESERT: Band = { y0: DESERT_START, y1: MAP_SIZE - EDGE };
 const GRASS = [NORTH_GRASS, SOUTH_GRASS];
 
-export function generateResources(seed: number): Resource[] {
+/** `arena`: build the Sun Pit (data/arena.ts) and keep random nodes out of it. */
+export function generateResources(seed: number, arena = ARENA_ENABLED): Resource[] {
   const rand = createRng(seed);
   const out: Resource[] = [];
   const grid = new SpatialGrid(MAP_SIZE, 300);
   const nearby: number[] = [];
+
+  /** Places a node with no checks. */
+  const put = (kind: ResourceKindId, x: number, y: number, size: number) => {
+    const r = new Resource(out.length, kind, x, y, size, size * RESOURCES[kind].colliderScale);
+    out.push(r);
+    grid.insert(r.id, x, y, size);
+  };
+  /** Inside the arena's ring, where only the arena's own nodes go. */
+  const reserved = arena ? arenaExtent() + GAP : 0;
 
   /** Tries to place one node at (x, y); fails if it would overlap another. */
   const tryPlace = (kind: ResourceKindId, x: number, y: number): boolean => {
     const def = RESOURCES[kind];
     const size = Math.round(def.minSize + rand() * (def.maxSize - def.minSize));
     if (x < EDGE || y < EDGE || x > MAP_SIZE - EDGE || y > MAP_SIZE - EDGE) return false;
+    if (reserved && (x - ARENA.x) ** 2 + (y - ARENA.y) ** 2 < (reserved + size) ** 2) return false;
     nearby.length = 0;
     grid.query(x - size - GAP - 100, y - size - GAP - 100, x + size + GAP + 100, y + size + GAP + 100, nearby);
     for (const id of nearby) {
@@ -39,9 +50,7 @@ export function generateResources(seed: number): Resource[] {
       const min = o.size + size + GAP;
       if ((o.x - x) ** 2 + (o.y - y) ** 2 < min * min) return false;
     }
-    const r = new Resource(out.length, kind, x, y, size, size * def.colliderScale);
-    out.push(r);
-    grid.insert(r.id, x, y, size);
+    put(kind, x, y, size);
     return true;
   };
 
@@ -73,6 +82,15 @@ export function generateResources(seed: number): Resource[] {
     }
   };
   const anyX = () => EDGE + 300 + rand() * (MAP_SIZE - 2 * EDGE - 600);
+
+  // The Sun Pit: a ring of big rocks with one gap, and a few cacti inside.
+  if (arena) {
+    for (const r of arenaRocks()) put(r.kind, r.x, r.y, ARENA.rockSize);
+    for (const n of ARENA.inside) {
+      const def = RESOURCES[n.kind];
+      put(n.kind, ARENA.x + n.at[0], ARENA.y + n.at[1], Math.round((def.minSize + def.maxSize) / 2));
+    }
+  }
 
   // Rare clusters first, so common nodes fill in around them.
   cluster(ResourceKind.DiamondOre, 8, 3, () => [anyX(), rand() < 0.5 ? RIVER_TOP - 260 : RIVER_BOTTOM + 260]);
