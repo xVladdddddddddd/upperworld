@@ -5,7 +5,7 @@
 // advances to the next age; ages with nothing for you are skipped.
 
 import {
-  CLASS_CARDS, CLASS_CARD_BASE, CLASSES, HELD_WEAPON, ITEMS, LAST_CARD_AGE, NO_WEAPON, PLAYER_MAX_HP,
+  CLASS_CARDS, CLASS_CARD_BASE, CLASSES, HATS, HELD_WEAPON, ITEMS, LAST_CARD_AGE, NO_WEAPON, PLAYER_MAX_HP,
   MATERIAL_NAMES, SKINS, WEAPONS, classCard, isClassCard, nextSkin,
   type ItemIdT, type WeaponIdT,
 } from "@upperworld/shared";
@@ -88,9 +88,10 @@ function applyClassCard(p: Player, card: number): void {
   }
 }
 
-/** Reload in ticks for a weapon, after the class perk and the emerald skin. */
+/** Reload in ticks for a weapon, after the class perk, the emerald skin and the hat. */
 export function reloadTicks(p: Player, weapon: WeaponIdT | number, dtMs: number): number {
-  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult / SKINS[p.skins[weapon]].attackSpeedMult;
+  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult / SKINS[p.skins[weapon]].attackSpeedMult
+    * (HATS[p.hat].reloadMult ?? 1);
   return Math.max(1, Math.round(ms / dtMs));
 }
 

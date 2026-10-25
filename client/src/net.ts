@@ -2,7 +2,7 @@
 // shared protocol code the server uses to encode them.
 
 import {
-  BinaryWriter, decodeServerMessage, encodeChat, encodeChest, encodeChooseUpgrade, encodeTribe, encodeInput, encodeJoin, encodeLead, encodePlaceSegment, encodeSelectItem,
+  BinaryWriter, decodeServerMessage, encodeChat, encodeChest, encodeHat, encodeChooseUpgrade, encodeTribe, encodeInput, encodeJoin, encodeLead, encodePlaceSegment, encodeSelectItem,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
 
@@ -56,6 +56,10 @@ export class Network {
 
   tribe(action: number, id: number, text: string): void {
     this.send(encodeTribe(this.writer, { action, id, text }));
+  }
+
+  hat(action: number, hat: number): void {
+    this.send(encodeHat(this.writer, { action, hat }));
   }
 
   chat(text: string): void {

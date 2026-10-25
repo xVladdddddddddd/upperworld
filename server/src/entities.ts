@@ -137,9 +137,9 @@ export class Player {
   y = 0;
   vx = 0;
   vy = 0;
-  /** A boost pad's launch: velocity on top of walking that fades by BOOST_DECAY each tick. */
   /** Static id of the chest this player has open, or -1. */
   openChest = -1;
+  /** A boost pad's launch: velocity on top of walking that fades by BOOST_DECAY each tick. */
   boostX = 0;
   boostY = 0;
   angle = 0;
@@ -178,6 +178,8 @@ export class Player {
   /** Name of whoever hit this player last, for the death screen. */
   lastHitBy = "";
   /** Damage over time (poison spikes): damage per second and ticks left. */
+  /** HatId worn (moomoo's hat shop); its effects are read from HATS. */
+  hat = 0;
   poisonDps = 0;
   poisonTicks = 0;
   poisonBy = "";

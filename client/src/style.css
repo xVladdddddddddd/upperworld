@@ -184,6 +184,30 @@ html, body {
 
 #tribe-button { position: absolute; left: 12px; top: 12px; pointer-events: auto; cursor: pointer; }
 #tribe-button.open { background: rgba(255, 255, 255, 0.3); }
+#hat-button { position: absolute; left: 112px; top: 12px; pointer-events: auto; cursor: pointer; }
+#hat-button.open { background: rgba(255, 255, 255, 0.3); }
+#hat-panel {
+  position: absolute; left: 12px; top: 56px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px; border-radius: 10px;
+  background: rgba(40, 42, 46, 0.85);
+  pointer-events: auto;
+}
+.shop-list { max-height: min(460px, calc(100vh - 200px)); overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.shop-row { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 8px; }
+.shop-row.worn { background: rgba(142, 204, 81, 0.25); }
+.shop-row img { width: 44px; height: 44px; flex: none; }
+.shop-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.shop-text b { font-size: 15px; font-weight: normal; }
+.shop-text span { font-size: 12px; opacity: 0.75; }
+.shop-row button {
+  font: inherit; font-size: 14px; color: #fff; cursor: pointer; flex: none;
+  border: none; border-radius: 6px; padding: 5px 10px; background: rgba(255, 255, 255, 0.15); min-width: 72px;
+}
+.shop-row button.buy { background: #a8892a; }
+.shop-row button:disabled { opacity: 0.4; cursor: default; }
+.shop-row button:not(:disabled):hover { filter: brightness(1.2); }
+
 #tribe-panel {
   position: absolute; left: 12px; top: 56px;
   width: min(300px, calc(100vw - 24px));

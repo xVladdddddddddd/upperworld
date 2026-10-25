@@ -3,7 +3,7 @@
 // "inputs are queued, never applied directly" rule from the architecture plan,
 // and it means nothing changes the world halfway through a tick.
 
-import { MAP_SIZE, type ChestMsg, type TribeMsg, type InputMsg, type JoinMsg, type PlaceSegmentMsg } from "@upperworld/shared";
+import { HATS, MAP_SIZE, type ChestMsg, type HatMsg, type TribeMsg, type InputMsg, type JoinMsg, type PlaceSegmentMsg } from "@upperworld/shared";
 import type { Player } from "./entities.ts";
 
 export class Connection {
@@ -27,6 +27,14 @@ export class Connection {
   pendingChat: string | null = null;
   /** Tick of the last chat line, for the rate limit. */
   lastChatTick = -1e9;
+  /** Hat shop clicks since the last tick. */
+  readonly pendingHat: HatMsg[] = [];
+  /**
+   * Hats bought (free ones count from the start) and the one worn. They live
+   * on the connection, not the player, so dying keeps them, as in moomoo.
+   */
+  readonly hats = new Set<number>(HATS.map((h, i) => (h.price === 0 ? i : -1)).filter((i) => i > 0));
+  hat = 0;
 
   /** Where the camera is while no player is alive (start screen, after death). */
   viewX = MAP_SIZE / 2;

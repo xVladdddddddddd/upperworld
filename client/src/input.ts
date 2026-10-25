@@ -36,6 +36,8 @@ export class Input {
   onChat: () => void = () => {};
   /** T: the tribe window. */
   onTribe: () => void = () => {};
+  /** H: the hat shop. */
+  onShop: () => void = () => {};
   /** B: open or close the settlement bar. */
   onSettlement: () => void = () => {};
   /**
@@ -74,6 +76,8 @@ export class Input {
         e.preventDefault();
       } else if (!e.repeat && e.code === "KeyT") {
         this.onTribe();
+      } else if (!e.repeat && e.code === "KeyH") {
+        this.onShop();
       } else if (!e.repeat && e.code === "Escape") {
         this.onEscape();
       } else if (!e.repeat && e.code === "KeyB") {

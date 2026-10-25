@@ -15,6 +15,7 @@ import { Network } from "./net.ts";
 import { Renderer } from "./render/renderer.ts";
 import { segmentPicker } from "./render/settlement.ts";
 import { GameState, makeRoom } from "./state.ts";
+import { HatShop, goldOf } from "./shop.ts";
 import { TribePanel } from "./tribes.ts";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -26,6 +27,7 @@ const renderer = new Renderer(canvas);
 const chest = new ChestPanel();
 const tribes = new TribePanel();
 const chatBox = new ChatBox();
+const shop = new HatShop();
 /** How long a chat bubble stays up, as in moomoo. */
 const CHAT_MS = 3000;
 
@@ -64,10 +66,16 @@ input.onLead = () => (chest.isOpen ? chest.close() : net.lead());
 input.onEscape = () => {
   chest.close();
   tribes.toggle(false);
+  shop.toggle(false);
 };
 chest.onAction = (action, index, amount) => net.chest(action, index, amount);
 tribes.onAction = (action, id, text) => net.tribe(action, id, text);
 input.onTribe = () => tribes.toggle();
+tribes.onOpen = () => shop.toggle(false);
+input.onShop = () => shop.toggle();
+// The shop and the tribe window share a spot on screen: one at a time.
+shop.onOpen = () => tribes.toggle(false);
+shop.onAction = (action, hat) => net.hat(action, hat);
 input.onChat = () => chatBox.open();
 chatBox.onSend = (text) => net.chat(text);
 
@@ -105,6 +113,7 @@ function handleMessage(msg: ServerMessage): void {
       state.stats = msg;
       hud.updateStats(msg);
       chest.setMaterials(msg.materials);
+      shop.setGold(goldOf(msg.materials));
       break;
     case ServerMsg.StaticHit: {
       const s = state.statics.get(msg.id);
@@ -147,6 +156,9 @@ function handleMessage(msg: ServerMessage): void {
       break;
     case ServerMsg.Chat:
       state.chat.set(msg.id, { text: msg.text, until: performance.now() + CHAT_MS });
+      break;
+    case ServerMsg.Hats:
+      shop.setHats(msg);
       break;
     case ServerMsg.Allies:
       state.allies = msg.points;

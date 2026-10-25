@@ -47,6 +47,11 @@ each other's buildings, share doors, beds and furniture (chests stay private),
 and see each other on the minimap. Enter opens chat; what you say shows over
 your head for a few seconds.
 
+H (or the Hats button) opens moomoo's hat shop: buy hats with gold and wear
+one at a time. Hats keep their moomoo effects (Booster is faster, Soldier takes
+less damage, Bull hits harder but drains you, and so on), and you keep them
+when you die. A hat draws over your class helmet.
+
 From age 6, B opens the settlement bar (an optional add-on; classic building
 never needs it). Place posts like any building; moomoo walls count as posts
 too. With a segment (wall, door, fence, window, stone, iron) in hand, click one
@@ -138,5 +143,5 @@ From the architecture plan:
    - 8c ✅ Settlement add-on: posts, segments, rooms with roofs, pens, furniture
 9. Social, in three parts:
    - 9a ✅ Tribes (found, join requests, kick, leave) and chat bubbles
-   - 9b Moomoo hat shop
+   - 9b ✅ Moomoo hat shop: 30 hats bought with gold, with their moomoo effects
    - 9c Deploy one public server

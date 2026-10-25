@@ -25,7 +25,12 @@ export const ClientMsg = {
   /** Found, join, answer, leave or kick (TribeAction). */
   Tribe: 8,
   Chat: 9,
+  /** Buy or wear a hat (HatAction). */
+  Hat: 10,
 } as const;
+
+/** What a ClientMsg.Hat does. Wearing HatId.None takes your hat off. */
+export const HatAction = { Buy: 0, Equip: 1 } as const;
 
 /** What a ClientMsg.Tribe does. `id` is the player answered or kicked; `text` the tribe name. */
 export const TribeAction = { Create: 0, Join: 1, Accept: 2, Decline: 3, Leave: 4, Kick: 5 } as const;
@@ -65,6 +70,8 @@ export const ServerMsg = {
   Chat: 17,
   /** Once a second, to each tribe member: where the others are, for the minimap. */
   Allies: 18,
+  /** The hats you own and the one you wear, sent when either changes. */
+  Hats: 19,
 } as const;
 
 /** Bits of Input.move. */
@@ -93,6 +100,7 @@ export interface PlaceSegmentMsg { item: number; a: number; b: number }
 /** Store: `index` is the Material and `amount` how much. Take: `index` is the slot. */
 export interface ChestMsg { action: number; index: number; amount: number }
 export interface TribeMsg { action: number; id: number; text: string }
+export interface HatMsg { action: number; hat: number }
 
 export type ClientMessage =
   | ({ type: typeof ClientMsg.Join } & JoinMsg)
@@ -103,7 +111,8 @@ export type ClientMessage =
   | ({ type: typeof ClientMsg.PlaceSegment } & PlaceSegmentMsg)
   | ({ type: typeof ClientMsg.Chest } & ChestMsg)
   | ({ type: typeof ClientMsg.Tribe } & TribeMsg)
-  | { type: typeof ClientMsg.Chat; text: string };
+  | { type: typeof ClientMsg.Chat; text: string }
+  | ({ type: typeof ClientMsg.Hat } & HatMsg);
 
 export function encodeJoin(w: BinaryWriter, m: JoinMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Join).string(m.name.slice(0, MAX_NAME_LENGTH)).u8(m.skin).finish();
@@ -137,6 +146,10 @@ export function encodeChat(w: BinaryWriter, text: string): Uint8Array {
   return w.reset().u8(ClientMsg.Chat).string(text.slice(0, MAX_CHAT_LENGTH)).finish();
 }
 
+export function encodeHat(w: BinaryWriter, m: HatMsg): Uint8Array {
+  return w.reset().u8(ClientMsg.Hat).u8(m.action).u8(m.hat).finish();
+}
+
 export function encodeChooseUpgrade(w: BinaryWriter, m: ChooseUpgradeMsg): Uint8Array {
   return w.reset().u8(ClientMsg.ChooseUpgrade).u8(m.item).finish();
 }
@@ -164,6 +177,8 @@ export function decodeClientMessage(data: Uint8Array): ClientMessage {
       return { type, action: r.u8(), id: r.u16(), text: r.string() };
     case ClientMsg.Chat:
       return { type, text: r.string() };
+    case ClientMsg.Hat:
+      return { type, action: r.u8(), hat: r.u8() };
     default:
       throw new RangeError(`unknown client message ${type}`);
   }
@@ -179,7 +194,7 @@ export interface WelcomeMsg { playerId: number; mapSize: number; tickRate: numbe
 export interface PlayerInfoLike { id: number; name: string; skin: number }
 export interface PlayerStateLike {
   id: number; x: number; y: number; angle: number;
-  hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number; weaponSkin: number;
+  hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number; weaponSkin: number; hat: number;
 }
 export interface AnimalLike { id: number; kind: number; x: number; y: number; angle: number; hp: number; leaderId: number }
 export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number; state: number }
@@ -191,6 +206,8 @@ export interface PlayerState {
   hpPercent: number; weapon: number; held: number; flags: number; cls: number;
   /** Ore skin (WeaponSkin) colouring the weapon. */
   weaponSkin: number;
+  /** HatId worn, drawn over the class helmet. */
+  hat: number;
 }
 export interface PlayerInfo { id: number; name: string; skin: number }
 /** An animal in view. `leaderId` is the player leading it, 0 if none. */
@@ -273,6 +290,7 @@ export interface TribeInfo {
 }
 export interface TribeRequestMsg { id: number; name: string }
 export interface ChatMsg { id: number; text: string }
+export interface HatsMsg { equipped: number; owned: number[] }
 
 export type ServerMessage =
   | ({ type: typeof ServerMsg.Welcome } & WelcomeMsg)
@@ -292,7 +310,8 @@ export type ServerMessage =
   | { type: typeof ServerMsg.Tribes; tribes: TribeInfo[] }
   | ({ type: typeof ServerMsg.TribeRequest } & TribeRequestMsg)
   | ({ type: typeof ServerMsg.Chat } & ChatMsg)
-  | { type: typeof ServerMsg.Allies; points: number[] };
+  | { type: typeof ServerMsg.Allies; points: number[] }
+  | ({ type: typeof ServerMsg.Hats } & HatsMsg);
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Welcome).u16(m.playerId).u16(m.mapSize).u8(m.tickRate).finish();
@@ -314,7 +333,7 @@ export function encodeSnapshot(
   for (const p of players) {
     w.u16(p.id).u16(pos(p.x)).u16(pos(p.y)).u8(quantizeAngle(p.angle))
       .u8(Math.ceil((clamp(p.hp, 0, p.maxHp) / p.maxHp) * 100))
-      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls).u8(p.weaponSkin);
+      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls).u8(p.weaponSkin).u8(p.hat);
   }
   w.u16(animals.length);
   for (const a of animals) {
@@ -427,6 +446,12 @@ export function encodeAllies(w: BinaryWriter, points: readonly number[]): Uint8A
   return w.finish();
 }
 
+export function encodeHats(w: BinaryWriter, m: HatsMsg): Uint8Array {
+  w.reset().u8(ServerMsg.Hats).u8(m.equipped).u8(m.owned.length);
+  for (const h of m.owned) w.u8(h);
+  return w.finish();
+}
+
 export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessage {
   const r = new BinaryReader(data);
   const type = r.u8();
@@ -441,7 +466,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u8(); n > 0; n--) {
         players.push({
           id: r.u16(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()),
-          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(), weaponSkin: r.u8(),
+          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(), weaponSkin: r.u8(), hat: r.u8(),
         });
       }
       const animals: AnimalState[] = [];
@@ -529,6 +554,12 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       return { type, id: r.u16(), name: r.string() };
     case ServerMsg.Chat:
       return { type, id: r.u16(), text: r.string() };
+    case ServerMsg.Hats: {
+      const equipped = r.u8();
+      const owned: number[] = [];
+      for (let n = r.u8(); n > 0; n--) owned.push(r.u8());
+      return { type, equipped, owned };
+    }
     case ServerMsg.Allies: {
       const points: number[] = [];
       for (let n = r.u8() * 2; n > 0; n--) points.push(r.u16());
