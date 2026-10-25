@@ -4,8 +4,8 @@ import { MATERIAL_COUNT } from "../src/data/resources.ts";
 import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
 import {
   ClientMsg, ServerMsg, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
-  encodeInput, encodeJoin, encodeLeaderboard, encodeResourceHit, encodeSelectItem, encodeSnapshot,
-  encodeStats, encodeWelcome,
+  encodeChooseUpgrade, encodeInput, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
+  encodeSnapshot, encodeStaticHit, encodeStats, encodeUpgrades, encodeWelcome,
 } from "../src/protocol.ts";
 
 const w = new BinaryWriter();
@@ -27,8 +27,9 @@ describe("client messages", () => {
     expect(Math.abs(q(1.234) - 1.234)).toBeLessThan((Math.PI * 2) / 256);
   });
 
-  it("SelectItem", () => {
-    expect(decodeClientMessage(encodeSelectItem(w, { item: 1 }))).toEqual({ type: ClientMsg.SelectItem, item: 1 });
+  it("SelectItem and ChooseUpgrade", () => {
+    expect(decodeClientMessage(encodeSelectItem(w, { item: 255 }))).toEqual({ type: ClientMsg.SelectItem, item: 255 });
+    expect(decodeClientMessage(encodeChooseUpgrade(w, { item: 4 }))).toEqual({ type: ClientMsg.ChooseUpgrade, item: 4 });
   });
 
   it("rejects unknown and truncated messages", () => {
@@ -45,7 +46,7 @@ describe("server messages", () => {
 
   it("Snapshot round-trips players, infos, adds and removes", () => {
     const player = { id: 7, x: 1043.6, y: 877.2, angle: 2, hp: 37, maxHp: 100, weapon: 0, held: 1, flags: 1, name: "A", skin: 2 };
-    const res = { id: 300, kind: 5, x: 100, y: 14400, size: 55 };
+    const res = { id: 300, kind: 70, x: 100, y: 14400, size: 55, angle: q(1), ownerId: 7 };
     const m = decodeServerMessage(encodeSnapshot(w, 123456, [player], [player], [res], [1, 2, 65535]));
     expect(m).toEqual({
       type: ServerMsg.Snapshot,
@@ -65,18 +66,22 @@ describe("server messages", () => {
 
   it("Stats", () => {
     const materials = Array.from({ length: MATERIAL_COUNT }, (_, i) => i * 1000);
-    const m = { hp: 55, maxHp: 120, age: 9, xp: 1234, maxXp: 5000, kills: 3, materials };
+    const m = { hp: 55, maxHp: 120, age: 9, xp: 1234, maxXp: 5000, kills: 3, materials, items: [0, 4, 7, 10] };
     expect(decodeServerMessage(encodeStats(w, m))).toEqual({ type: ServerMsg.Stats, ...m });
   });
 
   it("ResourceHit, DamageText, Died, Leaderboard", () => {
-    expect(decodeServerMessage(encodeResourceHit(w, { id: 9, angle: 1, blocked: true })))
-      .toEqual({ type: ServerMsg.ResourceHit, id: 9, angle: q(1), blocked: true });
+    expect(decodeServerMessage(encodeStaticHit(w, { id: 9, angle: 1, blocked: true })))
+      .toEqual({ type: ServerMsg.StaticHit, id: 9, angle: q(1), blocked: true });
     expect(decodeServerMessage(encodeDamageText(w, { x: 10, y: 20, amount: -20 })))
       .toEqual({ type: ServerMsg.DamageText, x: 10, y: 20, amount: -20 });
     expect(decodeServerMessage(encodeDied(w, { killer: "a cactus" })))
       .toEqual({ type: ServerMsg.Died, killer: "a cactus" });
     const entries = [{ id: 1, name: "top", score: 999 }, { id: 2, name: "", score: 0 }];
     expect(decodeServerMessage(encodeLeaderboard(w, entries))).toEqual({ type: ServerMsg.Leaderboard, entries });
+    expect(decodeServerMessage(encodeUpgrades(w, { points: 2, options: [4, 1] })))
+      .toEqual({ type: ServerMsg.Upgrades, points: 2, options: [4, 1] });
+    expect(decodeServerMessage(encodeNotice(w, { text: "Wall limit reached (30)" })))
+      .toEqual({ type: ServerMsg.Notice, text: "Wall limit reached (30)" });
   });
 });

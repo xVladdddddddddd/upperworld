@@ -2,7 +2,7 @@
 // shared protocol code the server uses to encode them.
 
 import {
-  BinaryWriter, decodeServerMessage, encodeInput, encodeJoin, encodeSelectItem,
+  BinaryWriter, decodeServerMessage, encodeChooseUpgrade, encodeInput, encodeJoin, encodeSelectItem,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
 
@@ -48,5 +48,9 @@ export class Network {
 
   selectItem(item: number): void {
     this.send(encodeSelectItem(this.writer, { item }));
+  }
+
+  chooseUpgrade(item: number): void {
+    this.send(encodeChooseUpgrade(this.writer, { item }));
   }
 }

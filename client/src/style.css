@@ -129,6 +129,38 @@ html, body {
 .slot.selected { border-color: #fff; }
 .slot .key { font-size: 11px; opacity: 0.7; }
 .slot .icon { font-size: 26px; line-height: 1.1; }
+.slot img.icon { width: 38px; height: 38px; }
+.slot .cost { font-size: 11px; white-space: nowrap; }
+
+#upgrades {
+  position: absolute; top: 12px; left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: auto;
+}
+.upgrades-title { font-size: 20px; margin-bottom: 6px; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
+.cards { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; max-width: calc(100vw - 32px); }
+.card {
+  width: 120px;
+  padding: 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--cream);
+  border: 3px solid var(--outline);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.card:hover { transform: translateY(-2px); }
+.card img { width: 56px; height: 56px; }
+.card-name { font-size: 16px; }
+.card-desc { font-size: 12px; opacity: 0.8; }
+
+#notice {
+  position: absolute; top: 38%; left: 50%;
+  transform: translateX(-50%);
+  font-size: 22px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+}
 #age-bar {
   position: relative;
   width: min(320px, 70vw); height: 22px;

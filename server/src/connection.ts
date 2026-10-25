@@ -14,6 +14,7 @@ export class Connection {
   /** The most recent input. The server keeps using it until a new one arrives. */
   input: InputMsg = { move: 0, aim: 0, buttons: 0 };
   pendingSelect: number | null = null;
+  pendingUpgrade: number | null = null;
 
   /** Where the camera is while no player is alive (start screen, after death). */
   viewX = MAP_SIZE / 2;
@@ -26,6 +27,12 @@ export class Connection {
    */
   readonly knownPlayers = new Map<number, number>();
   readonly knownStatics = new Map<number, number>();
+
+  /**
+   * Player id for this connection, kept across deaths so buildings keep their
+   * owner (moomoo did the same). Assigned by World.addConnection.
+   */
+  id = 0;
 
   constructor(
     readonly send: (data: Uint8Array) => void,

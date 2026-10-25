@@ -11,6 +11,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n server,client -c yellow,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev:sandbox": "concurrently -n server,client -c yellow,cyan \"npm run dev:sandbox -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
     "test": "vitest run",

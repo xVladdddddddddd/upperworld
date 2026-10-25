@@ -2,7 +2,7 @@
 // button held) and the main loop sends it at most once per tick, and only when
 // it changed. The client never says "I hit X"; it only says what it wants to do.
 
-import { Button, HeldItem, Move, type InputMsg } from "@upperworld/shared";
+import { Button, Move, type InputMsg } from "@upperworld/shared";
 
 const MOVE_KEYS: Record<string, number> = {
   KeyW: Move.Up, ArrowUp: Move.Up,
@@ -20,7 +20,10 @@ export class Input {
   autoAttack = false;
   /** Set by main.ts: whether gameplay keys should do anything (false while the menu is open). */
   enabled = false;
-  onSelect: (item: number) => void = () => {};
+  /** Number keys: 0 = weapon, 1.. = items in hotbar order. */
+  onSlot: (slot: number) => void = () => {};
+  /** Q: moomoo's quick food key. */
+  onFood: () => void = () => {};
   onAutoAttackChange: (on: boolean) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
@@ -37,11 +40,9 @@ export class Input {
         this.autoAttack = !this.autoAttack;
         this.onAutoAttackChange(this.autoAttack);
       } else if (!e.repeat && e.code === "KeyQ") {
-        this.onSelect(HeldItem.Apple);
-      } else if (!e.repeat && e.code === "Digit1") {
-        this.onSelect(HeldItem.Weapon);
-      } else if (!e.repeat && e.code === "Digit2") {
-        this.onSelect(HeldItem.Apple);
+        this.onFood();
+      } else if (!e.repeat && /^Digit[1-9]$/.test(e.code)) {
+        this.onSlot(Number(e.code.slice(5)) - 1);
       }
     });
     window.addEventListener("keyup", (e) => {

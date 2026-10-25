@@ -3,7 +3,10 @@
 // architecture plan: network messages arrive whenever they arrive, and drawing
 // runs once per monitor frame via requestAnimationFrame.
 
-import { DT_MS, RESOURCES, ServerMsg, type InputMsg, type ServerMessage } from "@upperworld/shared";
+import {
+  DT_MS, HELD_WEAPON, ITEMS, ItemGroup, RESOURCES, ServerMsg, isStructureKind,
+  type InputMsg, type ServerMessage,
+} from "@upperworld/shared";
 import { Hud } from "./hud.ts";
 import { Input } from "./input.ts";
 import { Network } from "./net.ts";
@@ -18,7 +21,17 @@ const hud = new Hud();
 const renderer = new Renderer(canvas);
 
 hud.onPlay = (name, skin) => net.join(name, skin);
-hud.onSelect = input.onSelect = (item) => net.selectItem(item);
+hud.onSelect = (item) => net.selectItem(item);
+hud.onChooseUpgrade = (item) => net.chooseUpgrade(item);
+// Number keys follow the hotbar as drawn: 1 is the weapon, 2 onward the items.
+input.onSlot = (slot) => {
+  const item = slot === 0 ? HELD_WEAPON : hud.hotbarItems[slot - 1];
+  if (item !== undefined) net.selectItem(item);
+};
+input.onFood = () => {
+  const food = hud.hotbarItems.find((i) => ITEMS[i].group === ItemGroup.Food);
+  if (food !== undefined) net.selectItem(food);
+};
 input.onAutoAttackChange = (on) => hud.setAutoAttack(on);
 
 net.onOpen = () => hud.setConnected(true);
@@ -52,14 +65,23 @@ function handleMessage(msg: ServerMessage): void {
       state.stats = msg;
       hud.updateStats(msg);
       break;
-    case ServerMsg.ResourceHit: {
+    case ServerMsg.StaticHit: {
       const s = state.statics.get(msg.id);
       if (!s) break;
       s.wiggleAngle = msg.angle;
       s.wiggleStart = performance.now();
-      if (msg.blocked) state.addText(s.x, s.y - s.size, `Needs a tier ${RESOURCES[s.kind].toolTier} tool`, "#ddd");
+      if (msg.blocked && !isStructureKind(s.kind)) {
+        state.addText(s.x, s.y - s.size, `Needs a tier ${RESOURCES[s.kind].toolTier} tool`, "#ddd");
+      }
       break;
     }
+    case ServerMsg.Upgrades:
+      state.upgrades = msg;
+      hud.showUpgrades(msg);
+      break;
+    case ServerMsg.Notice:
+      hud.notice(msg.text);
+      break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);
       break;
@@ -68,6 +90,7 @@ function handleMessage(msg: ServerMessage): void {
       input.enabled = false;
       input.autoAttack = false;
       hud.setAutoAttack(false);
+      hud.hideUpgrades();
       hud.showMenu(msg.killer ? `You were killed by ${msg.killer}` : "You died");
       break;
     case ServerMsg.Leaderboard:
