@@ -86,6 +86,12 @@ export class Player {
   move = 0;
   attacking = false;
   autoAttack = false;
+  /**
+   * The click that placed a building or ate food is spent: the weapon does not
+   * swing again until the button is released (otherwise holding the click a
+   * moment too long swings right after placing).
+   */
+  clickSpent = false;
 
   // Combat
   hp = PLAYER_MAX_HP;

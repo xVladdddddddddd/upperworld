@@ -418,13 +418,15 @@ export class World {
       if (p.reloadPrimary > 0) p.reloadPrimary--;
       if (p.reloadSecondary > 0) p.reloadSecondary--;
       if (p.hp <= 0) continue;
-      const wantsAttack = p.attacking || p.autoAttack;
+      if (!p.attacking) p.clickSpent = false;
+      const wantsAttack = (p.attacking && !p.clickSpent) || p.autoAttack;
       if (p.held === HELD_WEAPON) {
         if (wantsAttack && p.reloadPrimary === 0) this.swing(p);
       } else if (p.held === HELD_SECONDARY) {
         if (wantsAttack && p.reloadSecondary === 0) this.shoot(p);
       } else if (p.attacking) {
         // Only a real click uses an item; auto attack never does.
+        p.clickSpent = true;
         const def = ITEMS[p.held];
         if (isBuilding(def)) this.place(p, p.held as ItemIdT);
         else this.eat(p, p.held as ItemIdT);

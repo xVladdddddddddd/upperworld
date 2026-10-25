@@ -38,6 +38,7 @@ function build(world: World, c: TestClient, item: ItemIdT, angle: number) {
   c.conn.input = { move: 0, aim: angle, buttons: Button.Attack };
   world.tick();
   c.conn.input = { move: 0, aim: angle, buttons: 0 };
+  world.tick(); // let go of the button, as a real click does
 }
 
 function shootOnce(world: World, c: TestClient, angle = 0) {
@@ -248,5 +249,23 @@ describe("hotbar counts", () => {
     build(world, c, ItemId.WoodWall, 0);
     const stats = c.received.filter((m) => m.type === ServerMsg.Stats).at(-1);
     expect(stats?.type === ServerMsg.Stats && stats.placed[ITEMS[ItemId.WoodWall].group]).toBe(1);
+  });
+});
+
+describe("using an item", () => {
+  it("does not swing the weapon while the placing click is still held", () => {
+    const { world, shooter: c } = duel();
+    c.conn.pendingSelect = ItemId.WoodWall;
+    c.conn.input = { move: 0, aim: Math.PI / 2, buttons: Button.Attack };
+    world.tick(); // places the wall
+    expect(world.structures.size).toBe(1);
+    const swung = () => c.player.reloadPrimary > 0;
+    for (let i = 0; i < 5; i++) world.tick(); // button still held
+    expect(swung()).toBe(false);
+    c.conn.input = { move: 0, aim: Math.PI / 2, buttons: 0 };
+    world.tick();
+    c.conn.input = { move: 0, aim: Math.PI / 2, buttons: Button.Attack };
+    world.tick(); // a fresh click swings
+    expect(swung()).toBe(true);
   });
 });

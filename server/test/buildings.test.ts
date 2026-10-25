@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, CLASS_CARD_BASE, HELD_WEAPON, ItemId, Material, PLAYER_RADIUS, RIVER_Y, ServerMsg,
+  Button, CLASS_CARD_BASE, HELD_WEAPON, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_Y, ServerMsg,
   TICK_RATE, type ItemIdT,
 } from "@upperworld/shared";
 import { chooseUpgrade, grantAgeUp, upgradeOptions } from "../src/progression.ts";
@@ -21,6 +21,7 @@ function build(world: World, c: TestClient, item: ItemIdT, angle = 0) {
   c.conn.input = { move: 0, aim: angle, buttons: Button.Attack };
   world.tick();
   c.conn.input = { move: 0, aim: angle, buttons: 0 };
+  world.tick(); // let go of the button, as a real click does
 }
 
 function setup(names = ["builder"]) {
@@ -121,7 +122,7 @@ describe("what buildings do", () => {
     enemy.player.x = spike.x + 10;
     enemy.player.y = spike.y;
     world.tick();
-    expect(enemy.player.hp).toBe(80);
+    expect(enemy.player.hp).toBe(100 - ITEMS[ItemId.Spikes].damage!);
   });
 
   it("windmills pay their owner 1 gold per second", () => {
