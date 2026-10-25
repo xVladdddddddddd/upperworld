@@ -121,7 +121,7 @@ export class Renderer {
       if (a.action) drawBossUnder(ctx, a.kind, a.x, a.y, a.angle, a.action, now);
       const shake = bossShake(a.action, now);
       drawAnimal(ctx, a.kind, a.x + shake, a.y, a.angle);
-      if (a.action) drawBossOver(ctx, a.kind, a.x, a.y, a.action, now);
+      if (a.action) drawBossOver(ctx, a.kind, a.x, a.y, a.angle, a.action, now);
     }
     if (me && state.alive) {
       this.drawPlacementGhost(state, me);

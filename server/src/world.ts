@@ -186,6 +186,7 @@ export class World {
       players: this.players,
       nearestPlayer: (x, y, range) => this.nearestPlayer(x, y, range),
       animalAttack: (a, t) => this.animalAttack(a, t),
+      bossSwing: (a) => this.bossSwing(a),
     };
     if (animals && map?.animals) {
       for (const a of map.animals) {
@@ -521,6 +522,13 @@ export class World {
         const d = Math.sqrt(d2) || 0.0001;
         a.x += (dx / d) * (min - d);
         a.y += (dy / d) * (min - d);
+        // Bosses wreck what they push against, spikes included, as moomoo's do.
+        if (def.buildingContactDamage && s instanceof Structure && s.breakable && !this.broken.includes(s)
+          && this.tickNo - a.lastRamTick >= TICK_RATE) {
+          a.lastRamTick = this.tickNo;
+          s.hp -= def.buildingContactDamage;
+          if (s.hp <= 0) this.broken.push(s);
+        }
         if (s instanceof Structure && s.def.damage && !this.ledBy(a, s.ownerId) && this.tickNo - a.lastStingTick >= STING_COOLDOWN_TICKS) {
           a.lastStingTick = this.tickNo;
           a.vx += (dx / d) * SPIKE_KNOCKBACK;
@@ -540,7 +548,7 @@ export class World {
         if (d2 >= min * min) continue;
         const d = Math.sqrt(d2) || 0.0001;
         if (a.action === BossAction.Dash && !a.dashHits.includes(p.id)) this.chargeHit(a, p);
-        if (def.behavior === Behavior.Still || def.charge) {
+        if (def.title) {
           // Bosses and the urn are too heavy to shove: the player gives way.
           p.x += (dx / d) * (min - d);
           p.y += (dy / d) * (min - d);
@@ -592,6 +600,35 @@ export class World {
     }
     stunCharger(a);
     return false;
+  }
+
+  /** A Brute's swipe lands: everyone and every breakable building in the arc in front of it. */
+  private bossSwing(a: Animal): void {
+    const def = ANIMALS[a.kind];
+    const c = def.swing!;
+    const reach = def.radius + c.reach;
+    const inArc = (x: number, y: number, r: number) =>
+      Math.hypot(x - a.x, y - a.y) - r <= reach && Math.abs(angleDiff(a.chargeAngle, Math.atan2(y - a.y, x - a.x))) <= c.arc / 2;
+    this.nearby.length = 0;
+    this.playerGrid.query(a.x - reach, a.y - reach, a.x + reach, a.y + reach, this.nearby);
+    for (const id of this.nearby) {
+      const p = this.players.get(id);
+      if (!p || p.hp <= 0 || !inArc(p.x, p.y, PLAYER_RADIUS)) continue;
+      const away = Math.atan2(p.y - a.y, p.x - a.x);
+      p.vx += Math.cos(away) * c.knockback;
+      p.vy += Math.sin(away) * c.knockback;
+      this.damage(p, c.damage, def.title ?? `a ${def.name.toLowerCase()}`, null);
+    }
+    this.nearby.length = 0;
+    this.staticGrid.query(a.x - reach, a.y - reach, a.x + reach, a.y + reach, this.nearby);
+    for (const id of this.nearby) {
+      const s = this.statics[id];
+      if (!(s instanceof Structure) || !s.breakable || this.broken.includes(s)) continue;
+      const o = anchor(s, a.x, a.y);
+      if (!inArc(o.x, o.y, Math.max(s.radius, s.size * 0.5))) continue;
+      s.hp -= c.buildingDamage;
+      if (s.hp <= 0) this.broken.push(s);
+    }
   }
 
   /** A charging boss ran over a player: big damage, and they go flying along its path. */

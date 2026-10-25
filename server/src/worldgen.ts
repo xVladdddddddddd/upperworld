@@ -4,7 +4,7 @@
 
 import {
   ARENA, ARENA_ENABLED, DESERT_START, MAP_SIZE, RESOURCES, RIVER_BOTTOM, RIVER_TOP, ResourceKind, SNOW_END,
-  arenaRocks, createRng, type ResourceKindId,
+  arenaExtent, arenaRocks, createRng, type ResourceKindId,
 } from "@upperworld/shared";
 import { Resource } from "./entities.ts";
 import { SpatialGrid } from "./grid.ts";
@@ -35,7 +35,7 @@ export function generateResources(seed: number, arena = ARENA_ENABLED): Resource
     grid.insert(r.id, x, y, size);
   };
   /** Inside the arena's ring, where only the arena's own nodes go. */
-  const reserved = arena ? ARENA.radius + ARENA.rockSize + GAP : 0;
+  const reserved = arena ? arenaExtent() + GAP : 0;
 
   /** Tries to place one node at (x, y); fails if it would overlap another. */
   const tryPlace = (kind: ResourceKindId, x: number, y: number): boolean => {

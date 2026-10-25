@@ -1,6 +1,7 @@
 // The Sun Pit (shared/src/data/arena.ts): its sunken floor, and the boss
-// extras drawn around an animal sprite: the wind-up tell, the dust of a
-// charge, dizzy stars, and a name with a big health bar like moomoo's bosses.
+// extras drawn around an animal sprite: the wind-up tell, Dunehorn's swipe,
+// the dust of a charge, dizzy stars, and a name with a big health bar like
+// moomoo's bosses.
 
 import { ANIMALS, ARENA, BossAction } from "@upperworld/shared";
 
@@ -53,10 +54,29 @@ export function drawBossUnder(ctx: CanvasRenderingContext2D, kind: number, x: nu
   }
 }
 
-/** Drawn over the sprite: a red glint while it winds up, stars while it is stunned. */
-export function drawBossOver(ctx: CanvasRenderingContext2D, kind: number, x: number, y: number, action: number, now: number): void {
-  const r = ANIMALS[kind].radius;
-  if (action === BossAction.Windup) {
+/** Drawn over the sprite: a red glint while it winds up, the swipe, stars while it is stunned. */
+export function drawBossOver(ctx: CanvasRenderingContext2D, kind: number, x: number, y: number, angle: number, action: number, now: number): void {
+  const def = ANIMALS[kind];
+  const r = def.radius;
+  if (action === BossAction.Swing && def.swing) {
+    // A white crescent sweeping across the arc the swipe covers.
+    const reach = r + def.swing.reach;
+    const half = def.swing.arc / 2;
+    const sweep = ((now / 250) % 1) * 2 - 1; // -1..1, side to side
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = 26;
+    ctx.beginPath();
+    ctx.arc(x, y, reach - 20, angle - half, angle + half);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.arc(x, y, reach - 20, angle - half, angle + half * sweep);
+    ctx.stroke();
+    ctx.restore();
+  } else if (action === BossAction.Windup) {
     ctx.beginPath();
     ctx.arc(x, y, r * 1.15, 0, Math.PI * 2);
     ctx.strokeStyle = `rgba(214, 65, 62, ${0.35 + 0.25 * Math.sin(now / 50)})`;

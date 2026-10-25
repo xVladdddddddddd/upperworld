@@ -7,7 +7,7 @@
 import {
   ANIMALS, Behavior, BossAction, Biome, DT, DT_MS, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, RIVER_CURRENT, RIVER_SPEED_MULT,
   SNOW_END, DESERT_START, TICK_RATE, biomeAt,
-  type AnimalKindT, type ChargeDef,
+  type AnimalKindT, type ChargeDef, type SwingDef,
 } from "@upperworld/shared";
 import { Animal, AnimalState, type Player } from "./entities.ts";
 
@@ -42,6 +42,8 @@ export interface AnimalWorld {
   nearestPlayer(x: number, y: number, range: number): Player | null;
   /** An animal bit or rammed a player. */
   animalAttack(a: Animal, target: Player): void;
+  /** A Brute's swipe lands: hit every player and building in the arc in front of it. */
+  bossSwing(a: Animal): void;
 }
 
 /**
@@ -84,7 +86,7 @@ export function onAnimalHurt(a: Animal, attacker: Player | null, fromX: number, 
       return;
     }
   }
-  if (def.behavior === Behavior.Neutral || def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger) {
+  if (def.behavior === Behavior.Neutral || def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger || def.behavior === Behavior.Brute) {
     if (attacker && !outsideLeash(a, attacker)) {
       a.state = AnimalState.Chase;
       a.targetId = attacker.id;
@@ -106,6 +108,7 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
 
   if (def.behavior === Behavior.Still) return steer(a, a.angle, 0);
   if (def.charge && a.action !== BossAction.None) return thinkCharge(a, w, def.charge);
+  if (def.swing && a.action !== BossAction.None) return thinkSwing(a, w, def.swing);
 
   let speed = 0;
   let dir = a.angle;
@@ -141,6 +144,10 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
         a.action = BossAction.Aim;
         a.actionTicks = ticks(def.charge.aimMs);
         speed = 0;
+      } else if (def.swing && a.attackTicks === 0 && d - def.radius - PLAYER_RADIUS < def.swing.range) {
+        a.action = BossAction.Aim;
+        a.actionTicks = ticks(def.swing.aimMs);
+        speed = 0;
       } else if (touching) {
         speed = 0; // already touching: bite instead of pushing
         if (a.attackTicks === 0) {
@@ -165,7 +172,7 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
   }
 
   if (!leader && a.state === AnimalState.Wander) {
-    if (def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger) {
+    if (def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger || def.behavior === Behavior.Brute) {
       const p = w.nearestPlayer(a.x, a.y, def.aggroRange);
       if (p && !outsideLeash(a, p)) {
         a.state = AnimalState.Chase;
@@ -247,6 +254,55 @@ function thinkCharge(a: Animal, w: AnimalWorld, c: ChargeDef): void {
         a.action = BossAction.None;
         a.attackTicks = CHARGE_COOLDOWN_TICKS;
       }
+  }
+}
+
+/**
+ * A Brute mid-attack, like moomoo's MOOSTAFA: snap round to aim, pause (the
+ * tell), lunge and swipe, then rest, or now and then swing again at once.
+ */
+function thinkSwing(a: Animal, w: AnimalWorld, c: SwingDef): void {
+  const t = w.players.get(a.targetId);
+  const alive = t !== undefined && t.hp > 0;
+  if (a.actionTicks > 0) a.actionTicks--;
+  switch (a.action) {
+    case BossAction.Aim:
+      if (alive) a.angle = turnToward(a.angle, Math.atan2(t.y - a.y, t.x - a.x), AIM_TURN);
+      steer(a, a.angle, 0);
+      if (a.actionTicks === 0) {
+        a.chargeAngle = alive ? Math.atan2(t.y - a.y, t.x - a.x) : a.angle;
+        a.action = BossAction.Windup;
+        a.actionTicks = ticks(c.windupMs);
+      }
+      return;
+    case BossAction.Windup:
+      a.angle = turnToward(a.angle, a.chargeAngle, AIM_TURN);
+      steer(a, a.angle, 0);
+      if (a.actionTicks === 0) {
+        a.action = BossAction.Swing;
+        a.actionTicks = ticks(c.lungeMs);
+      }
+      return;
+    case BossAction.Swing:
+      a.angle = a.chargeAngle;
+      a.vx = Math.cos(a.chargeAngle) * c.lungeSpeed;
+      a.vy = Math.sin(a.chargeAngle) * c.lungeSpeed;
+      if (a.actionTicks === 0) {
+        w.bossSwing(a);
+        if (alive && w.rand() < c.doubleChance) {
+          // A second swing straight after the first, with only half the pause.
+          a.chargeAngle = Math.atan2(t.y - a.y, t.x - a.x);
+          a.action = BossAction.Windup;
+          a.actionTicks = ticks(c.windupMs / 2);
+        } else {
+          a.action = BossAction.Recover;
+          a.actionTicks = ticks(c.cooldownMs);
+        }
+      }
+      return;
+    default:
+      steer(a, a.angle, 0);
+      if (a.actionTicks === 0) a.action = BossAction.None;
   }
 }
 

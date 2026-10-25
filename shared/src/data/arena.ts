@@ -1,9 +1,12 @@
 // The Sun Pit: our version of moomoo's boss arena. Same idea as MOOSTAFA's
-// ring of stone in the middle of the desert, with one way in, a boss, its pet,
-// and a loot pinata that pays whoever lands the last hit. Ours is guarded by
-// DUNEHORN (a charging desert ox), CACKLE (a hyena that bolts when hurt) and
-// the SUN URN. Cacti inside are there on purpose: Dunehorn is stunned when its
-// charge rams something it can't break.
+// ring of stone in the middle of the desert: a solid wall of rock with one way
+// in, a boss, its pet, and a loot pinata that pays whoever lands the last hit.
+// Like moomoo's, the way in is a zig-zag: a gap in the wall with a rock just
+// inside and just outside it, so you step around them, and the gap is too
+// narrow for DUNEHORN (fight it from the doorway, as moomoo players did).
+// Ours is guarded by DUNEHORN (a desert ox with a wide horn swipe), CACKLE (a
+// hyena that charges) and the SUN URN. Cacti inside are there on purpose:
+// Cackle is stunned when its charge rams something it can't break.
 //
 // It is only built on the default map. Set ARENA_ENABLED to false to remove it
 // (ring, floor, bosses and all); delete a row in `spawns` to drop one boss.
@@ -36,6 +39,8 @@ export interface ArenaDef {
   /** Where the way in faces (radians; -PI/2 is north, toward the river) and how many rocks it removes (odd keeps it centred). */
   readonly entranceAngle: number;
   readonly entranceRocks: number;
+  /** A rock this far inside and outside the gap, on its centre line, makes the zig-zag. 0 for a straight way in. */
+  readonly entranceGuard: number;
   /** Fixed nodes inside the ring, as offsets from the centre. */
   readonly inside: readonly { readonly kind: ResourceKindId; readonly at: readonly [number, number] }[];
   /** Bosses that walk this far from their spawn drop the chase and walk home. */
@@ -48,15 +53,17 @@ export const ARENA: ArenaDef = {
   x: MAP_SIZE / 2,
   y: DESERT_START + 1200,
   radius: 650,
-  rocks: 20,
-  rockSize: 80,
+  // 26 rocks of this size touch each other, so the wall has no gaps.
+  rocks: 26,
+  rockSize: 85,
   rubyEvery: 4,
   entranceAngle: -Math.PI / 2,
   entranceRocks: 1,
+  entranceGuard: 190,
   inside: [
     { kind: ResourceKind.Cactus, at: [-300, 120] },
     { kind: ResourceKind.Cactus, at: [280, 200] },
-    { kind: ResourceKind.Cactus, at: [60, -330] },
+    { kind: ResourceKind.Cactus, at: [200, -270] },
   ],
   leash: 1000,
   spawns: [
@@ -66,7 +73,12 @@ export const ARENA: ArenaDef = {
   ],
 };
 
-/** Centres of the ring's rocks, with the entrance cut out. */
+/** How far from the centre the arena's rocks reach (outer guard included), for keeping other nodes away. */
+export function arenaExtent(a: ArenaDef = ARENA): number {
+  return a.radius + a.entranceGuard + a.rockSize;
+}
+
+/** Centres of the ring's rocks, with the entrance cut out, plus the two rocks guarding it. */
 export function arenaRocks(a: ArenaDef = ARENA): { kind: ResourceKindId; x: number; y: number }[] {
   const out: { kind: ResourceKindId; x: number; y: number }[] = [];
   const step = (Math.PI * 2) / a.rocks;
@@ -79,6 +91,11 @@ export function arenaRocks(a: ArenaDef = ARENA): { kind: ResourceKindId; x: numb
       x: a.x + Math.cos(ang) * a.radius,
       y: a.y + Math.sin(ang) * a.radius,
     });
+  }
+  if (a.entranceGuard) {
+    for (const r of [a.radius - a.entranceGuard, a.radius + a.entranceGuard]) {
+      out.push({ kind: ResourceKind.Stone, x: a.x + Math.cos(a.entranceAngle) * r, y: a.y + Math.sin(a.entranceAngle) * r });
+    }
   }
   return out;
 }

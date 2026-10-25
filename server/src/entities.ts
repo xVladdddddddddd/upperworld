@@ -302,6 +302,8 @@ export class Animal {
   chargeAngle = 0;
   /** Players this dash already hit. */
   readonly dashHits: number[] = [];
+  /** Last tick it damaged a building just by pushing against it (buildingContactDamage). */
+  lastRamTick = -1000;
   /** The last tick a player was near enough to keep it awake (World's ANIMAL_SLEEP_RANGE). */
   awakeTick = -1;
   /** Hits taken recently, for fleeAfterHits, and the tick the count started. */

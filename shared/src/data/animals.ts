@@ -37,10 +37,38 @@ export const Behavior = {
   Charger: 4,
   /** Never moves on its own; only knockback shifts it (the Sun Urn, like moomoo's Treasure). */
   Still: 5,
+  /** Boss, like moomoo's MOOSTAFA: plods up, snaps round to aim, pauses, then lunges with a wide swipe (see `swing`). */
+  Brute: 6,
 } as const;
 
 /** What a boss is doing, sent to clients so they can draw the tell (shaking before a charge, dust, dizzy stars). */
-export const BossAction = { None: 0, Aim: 1, Windup: 2, Dash: 3, Recover: 4, Stunned: 5 } as const;
+export const BossAction = { None: 0, Aim: 1, Windup: 2, Dash: 3, Recover: 4, Stunned: 5, Swing: 6 } as const;
+
+/**
+ * A Brute's attack, after moomoo's MOOSTAFA: it rapidly turns to aim, pauses,
+ * then lunges forward and swipes everything in a wide arc in front of it,
+ * buildings included. Sometimes it swings twice. Times are in milliseconds.
+ */
+export interface SwingDef {
+  /** Starts an attack when its target is this close (edge to edge). */
+  readonly range: number;
+  readonly aimMs: number;
+  /** The pause before the swipe: the tell. */
+  readonly windupMs: number;
+  /** The lunge carries it forward this long at this speed; the swipe lands as it ends. */
+  readonly lungeMs: number;
+  readonly lungeSpeed: number;
+  /** The swipe reaches this far past its body, across this many radians in front of it. */
+  readonly reach: number;
+  readonly arc: number;
+  readonly damage: number;
+  readonly knockback: number;
+  /** Damage to each building the swipe touches (spikes, walls, anything breakable). */
+  readonly buildingDamage: number;
+  /** Rest between attacks, and the chance it skips the rest and swings again at once. */
+  readonly cooldownMs: number;
+  readonly doubleChance: number;
+}
 
 /** A Charger's dash. Times are in milliseconds. */
 export interface ChargeDef {
@@ -99,6 +127,12 @@ export interface AnimalDef {
   /** Materials the killing blow earns, on top of food and XP. */
   readonly loot?: readonly (readonly [MaterialId, number])[];
   readonly charge?: ChargeDef;
+  readonly swing?: SwingDef;
+  /**
+   * Damage to a building it pushes against, once a second. Moomoo's bosses
+   * break walls and spikes just by walking into them; spikes still hurt it back.
+   */
+  readonly buildingContactDamage?: number;
 }
 
 const B = Behavior;
@@ -120,18 +154,24 @@ export const ANIMALS: readonly AnimalDef[] = [
   // Bosses. Moomoo's arena had MOOSTAFA (18k hp) when its Bull had 1.8k; ours
   // keep that "about ten bulls" ratio against our 1k-hp Bull.
   {
-    name: "Dunehorn", title: "DUNEHORN", biome: D, behavior: B.Charger, hp: 10000, radius: 90, walkSpeed: 60, runSpeed: 130,
+    // MOOSTAFA's numbers where they fit: 40 per hit, about one swing a second, slow on its feet.
+    name: "Dunehorn", title: "DUNEHORN", biome: D, behavior: B.Brute, hp: 10000, radius: 90, walkSpeed: 60, runSpeed: 120,
     damage: 20, attackMs: 1000, aggroRange: 700, food: 300, xp: 3000, count: 0, leadable: false, noTrap: true,
-    loot: [[M.Gold, 4000], [M.Ruby, 8]],
-    charge: {
-      range: 520, aimMs: 350, windupMs: 650, dashMs: 650, dashSpeed: 1050, damage: 40, knockback: 650,
-      buildingDamage: 600, recoverMs: 900, stunMs: 2500,
+    loot: [[M.Gold, 4000], [M.Ruby, 8]], buildingContactDamage: 150,
+    swing: {
+      range: 130, aimMs: 250, windupMs: 400, lungeMs: 250, lungeSpeed: 650, reach: 150, arc: 2.1, damage: 40, knockback: 550,
+      buildingDamage: 400, cooldownMs: 1000, doubleChance: 0.3,
     },
   },
   {
-    name: "Cackle", title: "CACKLE", biome: D, behavior: B.Hostile, hp: 4000, radius: 52, walkSpeed: 130, runSpeed: 370,
-    damage: 10, attackMs: 450, aggroRange: 650, food: 600, xp: 1200, count: 0, leadable: false, noTrap: true, fleeAfterHits: 4,
-    loot: [[M.Gold, 1500]],
+    // The charge Dunehorn used to have, toned down: weaker, slower, a longer tell and a longer stun.
+    name: "Cackle", title: "CACKLE", biome: D, behavior: B.Charger, hp: 5000, radius: 60, walkSpeed: 90, runSpeed: 230,
+    damage: 15, attackMs: 800, aggroRange: 650, food: 600, xp: 1500, count: 0, leadable: false, noTrap: true,
+    loot: [[M.Gold, 1500], [M.Ruby, 2]], buildingContactDamage: 60,
+    charge: {
+      range: 450, aimMs: 400, windupMs: 800, dashMs: 550, dashSpeed: 850, damage: 25, knockback: 450,
+      buildingDamage: 400, recoverMs: 1100, stunMs: 3000,
+    },
   },
   {
     name: "Sun Urn", title: "SUN URN", biome: D, behavior: B.Still, hp: 12000, radius: 62, walkSpeed: 0, runSpeed: 0,
