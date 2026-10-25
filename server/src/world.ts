@@ -16,7 +16,9 @@ import {
   MAX_SEGMENT_GAP, SEGMENT_BUILD_REACH, SegmentKind, closestOnSegment, encodeRoomAdd, encodeRoomRemove,
   segmentDistance, settlementUnlocked, type ItemDef,
   ChestAction, EMPTY_SLOT, MATERIAL_COUNT, encodeChestView, type ChestMsg,
+  MAX_CHAT_LENGTH, TribeAction, encodeAllies, encodeChatLine, encodeTribeRequest, encodeTribes, type TribeMsg,
 } from "@upperworld/shared";
+import { Tribes } from "./tribes.ts";
 import { CHEST_REACH, storeInChest, takeFromChest } from "./chest.ts";
 import {
   LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, isHome, keepHome, moveAnimal, onAnimalHurt, thinkAnimal, type AnimalWorld,
@@ -66,6 +68,9 @@ export interface WorldOptions {
   animals?: boolean;
 }
 
+/** One chat line per second, like moomoo's spam limit. */
+const CHAT_COOLDOWN_TICKS = TICK_RATE;
+
 export class World {
   tickNo = 0;
   readonly connections = new Set<Connection>();
@@ -100,6 +105,7 @@ export class World {
   private readonly visibleAnimals: Animal[] = [];
   /** What animals.ts may ask of the world. */
   private readonly animalWorld: AnimalWorld;
+  readonly tribes = new Tribes();
   /** The settlement add-on: rooms and working furniture (settlement.ts). */
   readonly settlements: Settlements;
 
@@ -358,6 +364,7 @@ export class World {
     conn.id = this.allocPlayerId();
     this.connections.add(conn);
     for (const r of this.settlements.rooms.values()) conn.send(encodeRoomAdd(this.writer, r));
+    conn.send(encodeTribes(this.writer, this.tribeInfos()));
   }
 
   removeConnection(conn: Connection): void {
@@ -371,10 +378,15 @@ export class World {
     for (const s of this.owned.get(conn.id) ?? []) this.removeStructure(s);
     this.owned.delete(conn.id);
     this.padTick.delete(conn.id);
+    this.tribes.leave(conn.id);
   }
 
   private connectionOf(player: Player): Connection | undefined {
-    for (const c of this.connections) if (c.id === player.id) return c;
+    return this.connectionById(player.id);
+  }
+
+  private connectionById(id: number): Connection | undefined {
+    for (const c of this.connections) if (c.id === id) return c;
     return undefined;
   }
 
@@ -390,9 +402,91 @@ export class World {
     return id;
   }
 
-  /** Tribes arrive in milestone 9; until then only you are your own ally. */
+  /** Same side: the same player, or tribemates (tribes.ts). */
   private allied(a: number, b: number): boolean {
-    return a === b;
+    return this.tribes.allied(a, b);
+  }
+
+  // ------------------------------------------------------------------ tribes and chat
+
+  private tribeAction(conn: Connection, m: TribeMsg): void {
+    const p = conn.player;
+    const t = this.tribes;
+    const say = (text: string | null) => {
+      if (text) conn.send(encodeNotice(this.writer, { text }));
+    };
+    switch (m.action) {
+      case TribeAction.Create:
+        if (p) say(t.create(conn.id, p.name, m.text.replace(/[\u0000-\u001f\u007f]/g, "")));
+        break;
+      case TribeAction.Join: {
+        if (!p) break;
+        const owner = t.request(conn.id, m.text);
+        if (typeof owner === "string") say(owner);
+        else {
+          const oc = [...this.connections].find((c) => c.id === owner);
+          oc?.send(encodeTribeRequest(this.writer, { id: conn.id, name: p.name }));
+          say("Asked to join; waiting for an answer");
+        }
+        break;
+      }
+      case TribeAction.Accept:
+      case TribeAction.Decline: {
+        const q = this.players.get(m.id);
+        const joined = t.answer(conn.id, m.id, q?.name ?? "unknown", m.action === TribeAction.Accept);
+        const qc = [...this.connections].find((c) => c.id === m.id);
+        if (qc && m.action === TribeAction.Decline) qc.send(encodeNotice(this.writer, { text: "Your request was declined" }));
+        if (qc && joined) qc.send(encodeNotice(this.writer, { text: `You joined ${t.tribeOf(m.id)!.name}` }));
+        break;
+      }
+      case TribeAction.Leave:
+        t.leave(conn.id);
+        break;
+      case TribeAction.Kick:
+        t.kick(conn.id, m.id);
+        break;
+    }
+  }
+
+  /** Moomoo-style chat: a short bubble over your head, seen by everyone who can see you. */
+  private chat(conn: Connection, p: Player, raw: string): void {
+    const text = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_CHAT_LENGTH);
+    if (!text || this.tickNo - conn.lastChatTick < CHAT_COOLDOWN_TICKS) return;
+    conn.lastChatTick = this.tickNo;
+    const msg = encodeChatLine(this.writer, { id: p.id, text });
+    for (const c of this.connections) if (c === conn || c.knownPlayers.has(p.id)) c.send(msg);
+  }
+
+  /** After tribe changes: everyone hears the new list, and furniture rechecks whose room it is in. */
+  private sendTribes(): void {
+    if (!this.tribes.changed) return;
+    this.tribes.changed = false;
+    this.settlements.refresh();
+    const msg = encodeTribes(this.writer, this.tribeInfos());
+    for (const c of this.connections) c.send(msg);
+  }
+
+  private tribeInfos() {
+    return [...this.tribes.all.values()].map((t) => ({
+      name: t.name, ownerId: t.ownerId, members: [...t.members].map(([id, name]) => ({ id, name })),
+    }));
+  }
+
+  /** Once a second: each tribe member learns where the others are, for the minimap. */
+  private sendAllies(): void {
+    for (const t of this.tribes.all.values()) {
+      if (t.members.size < 2) continue;
+      for (const id of t.members.keys()) {
+        const c = this.connectionById(id);
+        if (!c) continue;
+        const pts: number[] = [];
+        for (const other of t.members.keys()) {
+          const q = this.players.get(other);
+          if (other !== id && q) pts.push(q.x, q.y);
+        }
+        c.send(encodeAllies(this.writer, pts));
+      }
+    }
   }
 
   private isAlly(ownerId: number, p: Player): boolean {
@@ -423,11 +517,18 @@ export class World {
         if (!conn.player) this.spawn(conn, conn.pendingJoin);
         conn.pendingJoin = null;
       }
+      for (const m of conn.pendingTribe) this.tribeAction(conn, m);
+      conn.pendingTribe.length = 0;
       const p = conn.player;
       if (!p) {
-        conn.pendingSelect = conn.pendingUpgrade = conn.pendingSegment = null;
+        conn.pendingSelect = conn.pendingUpgrade = conn.pendingSegment = conn.pendingChat = null;
         conn.pendingLead = false;
+        conn.pendingChest.length = 0;
         continue;
+      }
+      if (conn.pendingChat !== null) {
+        this.chat(conn, p, conn.pendingChat);
+        conn.pendingChat = null;
       }
       p.flags = 0;
       p.move = conn.input.move;
@@ -486,6 +587,7 @@ export class World {
     }
     this.players.set(p.id, p);
     conn.player = p;
+    this.tribes.rename(p.id, p.name);
     conn.send(encodeWelcome(this.writer, { playerId: p.id, mapSize: MAP_SIZE, tickRate: TICK_RATE }));
   }
 
@@ -1061,7 +1163,8 @@ export class World {
   private usableChest(p: Player, id: number): Structure | null {
     const s = this.statics[id];
     if (!(s instanceof Structure) || !s.slots || p.hp <= 0) return null;
-    if (!s.roomId || !this.isAlly(s.ownerId, p)) return null;
+    // Only the owner, even in a tribe: a chest is a private stash (design doc).
+    if (!s.roomId || s.ownerId !== p.id) return null;
     if (Math.hypot(s.x - p.x, s.y - p.y) - s.radius - PLAYER_RADIUS > CHEST_REACH) return null;
     return s;
   }
@@ -1234,7 +1337,7 @@ export class World {
     this.playerGrid.query(p.x - reach, p.y - reach, p.x + reach, p.y + reach, this.nearby);
     for (const id of this.nearby) {
       const q = this.players.get(id);
-      if (!q || q === p || q.hp <= 0) continue;
+      if (!q || q === p || q.hp <= 0 || this.allied(p.id, q.id)) continue;
       const dx = q.x - p.x;
       const dy = q.y - p.y;
       const d = Math.sqrt(dx * dx + dy * dy);
@@ -1480,7 +1583,11 @@ export class World {
     }
     for (const p of this.players.values()) p.statsDirty = p.upgradesDirty = false;
 
-    if (this.tickNo % TICK_RATE === 0) this.sendLeaderboard();
+    this.sendTribes();
+    if (this.tickNo % TICK_RATE === 0) {
+      this.sendLeaderboard();
+      this.sendAllies();
+    }
   }
 
   private sendLeaderboard(): void {

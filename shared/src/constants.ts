@@ -38,6 +38,8 @@ export const BASE_MAX_XP = 300;
 export const XP_GROWTH = 1.2;
 
 export const MAX_NAME_LENGTH = 16;
+/** Moomoo's chat limit: short lines that fit in a bubble. */
+export const MAX_CHAT_LENGTH = 30;
 
 /** The client draws the world this far in the past, so it always has two snapshots to blend between. */
 export const INTERP_DELAY_MS = 100;

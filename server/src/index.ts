@@ -114,6 +114,12 @@ wss.on("connection", (ws: WebSocket) => {
           // A few clicks per tick is plenty; more is spam.
           if (conn.pendingChest.length < 8) conn.pendingChest.push({ action: msg.action, index: msg.index, amount: msg.amount });
           break;
+        case ClientMsg.Tribe:
+          if (conn.pendingTribe.length < 4) conn.pendingTribe.push({ action: msg.action, id: msg.id, text: msg.text });
+          break;
+        case ClientMsg.Chat:
+          conn.pendingChat = msg.text;
+          break;
       }
     } catch {
       conn.kick("malformed message");
