@@ -1,6 +1,8 @@
-// Animals. The five from the concept art (chicken, rabbit, pig, cow, elk) use
-// Vlad's sprites from client/public/animals; bull, wolf, lizard and scorpion
-// have no art yet, so they are drawn procedurally in the same flat style.
+// Animals. Every kind has a sprite in client/public/animals: five from the
+// concept art (chicken, rabbit, pig, cow, elk) and four drawn for the remake
+// (bull, wolf, lizard, scorpion; SVG sources in client/art/animals). Any kind
+// without a SPRITES row falls back to the procedural drawing in DRAWN, so
+// deleting a row brings back the old code-drawn look.
 // Sprites face down (+y) in the files; the game faces +x, so they are turned a
 // quarter turn when drawn.
 
@@ -15,6 +17,10 @@ const SPRITES: Partial<Record<number, SpriteInfo>> = {
   [AnimalKind.Pig]: { file: "pig", width: 2.3 },
   [AnimalKind.Cow]: { file: "cow", width: 2.3 },
   [AnimalKind.Elk]: { file: "elk", width: 3.1 },
+  [AnimalKind.Bull]: { file: "bull", width: 2.7 },
+  [AnimalKind.Wolf]: { file: "wolf", width: 2.6 },
+  [AnimalKind.Lizard]: { file: "lizard", width: 3.0 },
+  [AnimalKind.Scorpion]: { file: "scorpion", width: 3.3 },
 };
 
 const images = new Map<number, HTMLImageElement>();
@@ -58,7 +64,7 @@ function eyes(ctx: CanvasRenderingContext2D, x: number, spread: number, r: numbe
   }
 }
 
-/** Procedural animals, facing +x, body radius r. */
+/** Procedural animals, facing +x, body radius r. Used only for kinds with no sprite. */
 function drawBull(ctx: CanvasRenderingContext2D, r: number): void {
   ellipse(ctx, -r * 0.25, 0, r * 0.85, r * 0.75, "#5a3b2a", r * 0.09);
   for (const s of [-1, 1]) {

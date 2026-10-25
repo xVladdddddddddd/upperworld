@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="490" viewBox="0 0 260 490">
+  <!-- Original art for upperworld. Faces down (+y), like the other animal sprites. -->
+  <g stroke="#494947" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" fill="#7fa244">
+    <path d="M108 190 C100 120 150 80 132 12 C170 80 162 130 152 190 Z"/>
+  </g>
+  <g stroke="#494947" stroke-width="30" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <!-- legs: back pair point back, front pair point forward -->
+    <path d="M86 205 L40 172 L28 150"/><path d="M174 205 L220 172 L232 150"/>
+    <path d="M86 300 L40 330 L28 356"/><path d="M174 300 L220 330 L232 356"/>
+  </g>
+  <g stroke="#7fa244" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M86 205 L40 172 L28 150"/><path d="M174 205 L220 172 L232 150"/>
+    <path d="M86 300 L40 330 L28 356"/><path d="M174 300 L220 330 L232 356"/>
+  </g>
+  <g stroke="#494947" stroke-width="10" fill="#7fa244">
+    <circle cx="28" cy="146" r="13"/><circle cx="232" cy="146" r="13"/>
+    <circle cx="28" cy="360" r="13"/><circle cx="232" cy="360" r="13"/>
+  </g>
+  <g stroke="#494947" stroke-width="12" stroke-linejoin="round">
+    <ellipse cx="130" cy="252" rx="62" ry="100" fill="#8fb550"/>
+    <path d="M130 312 C188 312 192 360 186 392 C178 440 150 462 130 462 C110 462 82 440 74 392 C68 360 72 312 130 312 Z" fill="#9cc25a"/>
+  </g>
+  <g fill="#71933c">
+    <circle cx="130" cy="200" r="13"/><circle cx="108" cy="242" r="10"/><circle cx="152" cy="250" r="10"/><circle cx="130" cy="286" r="11"/><circle cx="128" cy="168" r="8"/>
+  </g>
+  <circle cx="96" cy="372" r="20" fill="#494947"/><circle cx="91" cy="366" r="7" fill="#d9d9d9"/>
+  <circle cx="164" cy="372" r="20" fill="#494947"/><circle cx="159" cy="366" r="7" fill="#d9d9d9"/>
+  <circle cx="118" cy="442" r="5" fill="#494947"/><circle cx="142" cy="442" r="5" fill="#494947"/>
+</svg>
