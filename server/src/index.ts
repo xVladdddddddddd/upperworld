@@ -104,6 +104,9 @@ wss.on("connection", (ws: WebSocket) => {
         case ClientMsg.ChooseUpgrade:
           conn.pendingUpgrade = msg.item;
           break;
+        case ClientMsg.Lead:
+          conn.pendingLead = true;
+          break;
       }
     } catch {
       conn.kick("malformed message");

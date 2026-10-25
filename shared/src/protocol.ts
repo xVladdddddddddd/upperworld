@@ -9,6 +9,7 @@ import { BinaryReader, BinaryWriter } from "./binary.ts";
 import { MAX_NAME_LENGTH, MAP_SIZE } from "./constants.ts";
 import { clamp, dequantizeAngle, quantizeAngle } from "./math.ts";
 import { MATERIAL_COUNT } from "./data/resources.ts";
+import { ANIMALS } from "./data/animals.ts";
 
 export const ClientMsg = {
   Join: 1,
@@ -16,6 +17,8 @@ export const ClientMsg = {
   SelectItem: 3,
   // 4 is reserved for settlement placement (posts and segments).
   ChooseUpgrade: 5,
+  /** F: put the nearest friendly animal on a lead, or let go of it. */
+  Lead: 6,
 } as const;
 
 export const ServerMsg = {
@@ -65,7 +68,8 @@ export type ClientMessage =
   | ({ type: typeof ClientMsg.Join } & JoinMsg)
   | ({ type: typeof ClientMsg.Input } & InputMsg)
   | ({ type: typeof ClientMsg.SelectItem } & SelectItemMsg)
-  | ({ type: typeof ClientMsg.ChooseUpgrade } & ChooseUpgradeMsg);
+  | ({ type: typeof ClientMsg.ChooseUpgrade } & ChooseUpgradeMsg)
+  | { type: typeof ClientMsg.Lead };
 
 export function encodeJoin(w: BinaryWriter, m: JoinMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Join).string(m.name.slice(0, MAX_NAME_LENGTH)).u8(m.skin).finish();
@@ -77,6 +81,10 @@ export function encodeInput(w: BinaryWriter, m: InputMsg): Uint8Array {
 
 export function encodeSelectItem(w: BinaryWriter, m: SelectItemMsg): Uint8Array {
   return w.reset().u8(ClientMsg.SelectItem).u8(m.item).finish();
+}
+
+export function encodeLead(w: BinaryWriter): Uint8Array {
+  return w.reset().u8(ClientMsg.Lead).finish();
 }
 
 export function encodeChooseUpgrade(w: BinaryWriter, m: ChooseUpgradeMsg): Uint8Array {
@@ -96,6 +104,8 @@ export function decodeClientMessage(data: Uint8Array): ClientMessage {
       return { type, item: r.u8() };
     case ClientMsg.ChooseUpgrade:
       return { type, item: r.u8() };
+    case ClientMsg.Lead:
+      return { type };
     default:
       throw new RangeError(`unknown client message ${type}`);
   }
@@ -113,6 +123,7 @@ export interface PlayerStateLike {
   id: number; x: number; y: number; angle: number;
   hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number;
 }
+export interface AnimalLike { id: number; kind: number; x: number; y: number; angle: number; hp: number; leaderId: number }
 export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number }
 
 /** One player as the client sees it. */
@@ -122,6 +133,8 @@ export interface PlayerState {
   hpPercent: number; weapon: number; held: number; flags: number; cls: number;
 }
 export interface PlayerInfo { id: number; name: string; skin: number }
+/** An animal in view. `leaderId` is the player leading it, 0 if none. */
+export interface AnimalState { id: number; kind: number; x: number; y: number; angle: number; hpPercent: number; leaderId: number }
 /** A resource node or a building. `ownerId` is the builder's player id, 0 for nature. */
 export interface StaticState { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number }
 
@@ -131,6 +144,8 @@ export interface SnapshotMsg {
   playerInfos: PlayerInfo[];
   /** Every player in view, in full, every tick. */
   players: PlayerState[];
+  /** Every animal in view, in full, every tick (they move, like players). */
+  animals: AnimalState[];
   /** Static objects that came into view this tick. */
   staticAdds: StaticState[];
   /** Static objects that left view or were destroyed. */
@@ -192,6 +207,7 @@ export function encodeSnapshot(
   tick: number,
   infos: readonly PlayerInfoLike[],
   players: readonly PlayerStateLike[],
+  animals: readonly AnimalLike[],
   adds: readonly StaticLike[],
   removes: readonly number[],
 ): Uint8Array {
@@ -203,6 +219,11 @@ export function encodeSnapshot(
     w.u16(p.id).u16(pos(p.x)).u16(pos(p.y)).u8(quantizeAngle(p.angle))
       .u8(Math.ceil((clamp(p.hp, 0, p.maxHp) / p.maxHp) * 100))
       .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls);
+  }
+  w.u16(animals.length);
+  for (const a of animals) {
+    w.u16(a.id).u8(a.kind).u16(pos(a.x)).u16(pos(a.y)).u8(quantizeAngle(a.angle))
+      .u8(Math.ceil((clamp(a.hp, 0, ANIMALS[a.kind].hp) / ANIMALS[a.kind].hp) * 100)).u16(a.leaderId);
   }
   w.u16(adds.length);
   for (const s of adds) {
@@ -285,6 +306,13 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
           hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(),
         });
       }
+      const animals: AnimalState[] = [];
+      for (let n = r.u16(); n > 0; n--) {
+        animals.push({
+          id: r.u16(), kind: r.u8(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()),
+          hpPercent: r.u8(), leaderId: r.u16(),
+        });
+      }
       const staticAdds: StaticState[] = [];
       for (let n = r.u16(); n > 0; n--) {
         staticAdds.push({
@@ -294,7 +322,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       }
       const staticRemoves: number[] = [];
       for (let n = r.u16(); n > 0; n--) staticRemoves.push(r.u16());
-      return { type, tick, playerInfos, players, staticAdds, staticRemoves };
+      return { type, tick, playerInfos, players, animals, staticAdds, staticRemoves };
     }
     case ServerMsg.Stats: {
       const hp = r.u16(), maxHp = r.u16(), age = r.u8(), xp = r.u32(), maxXp = r.u32(), kills = r.u16();

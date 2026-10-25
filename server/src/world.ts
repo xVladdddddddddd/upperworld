@@ -4,17 +4,20 @@
 // 20 times per second.
 
 import {
-  BinaryWriter, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
+  ANIMALS, BinaryWriter, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
   ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, Move, NO_STATIC, PLAYER_ACCEL,
   PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES, RIVER_BOTTOM, RIVER_CURRENT,
   RIVER_SPEED_MULT, RIVER_TOP, SKIN_COLORS, SNOW_SPEED_MULT, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
   XP_GROWTH, angleDiff, biomeAt, clamp, encodeDamageText, encodeDied, encodeLeaderboard, encodeNotice,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, encodeStats,
   encodeUpgrades, encodeWelcome, isBuilding,
-  type ItemIdT, type JoinMsg, type LeaderboardEntry,
+  type AnimalKindT, type ItemIdT, type JoinMsg, type LeaderboardEntry,
 } from "@upperworld/shared";
+import {
+  LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, moveAnimal, onAnimalHurt, thinkAnimal, type AnimalWorld,
+} from "./animals.ts";
 import type { Connection } from "./connection.ts";
-import { Player, Projectile, Resource, Structure, type StaticEntity } from "./entities.ts";
+import { Animal, Player, Projectile, Resource, Structure, type StaticEntity } from "./entities.ts";
 import { SpatialGrid } from "./grid.ts";
 import { chooseUpgrade, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
 import { generateResources } from "./worldgen.ts";
@@ -38,6 +41,8 @@ const PAD_COOLDOWN_TICKS = 10;
 const PAD_TRIGGER = 0.75;
 /** Turret shots fly at moomoo's 1.5 units per ms. */
 const TURRET_SHOT_SPEED = 1500;
+/** A killed animal comes back (somewhere else in its biome) after this long. */
+const ANIMAL_RESPAWN_TICKS = 30 * TICK_RATE;
 
 export interface WorldOptions {
   seed?: number;
@@ -46,6 +51,8 @@ export interface WorldOptions {
    * times faster, so you can try buildings and age-ups without grinding.
    */
   sandbox?: boolean;
+  /** Spawn animals (default true). Tests that want a quiet map turn them off. */
+  animals?: boolean;
 }
 
 export class World {
@@ -55,6 +62,7 @@ export class World {
   readonly resources: Resource[];
   readonly structures = new Map<number, Structure>();
   readonly projectiles = new Map<number, Projectile>();
+  readonly animals = new Map<number, Animal>();
 
   /**
    * Every static entity by id: a flat array, like a C++ vector indexed by id.
@@ -68,6 +76,14 @@ export class World {
   private readonly staticGrid = new SpatialGrid(MAP_SIZE, CELL_SIZE);
   /** Moving things. Cleared and refilled every tick, which is cheap for a few hundred movers. */
   private readonly playerGrid = new SpatialGrid(MAP_SIZE, CELL_SIZE);
+  private readonly animalGrid = new SpatialGrid(MAP_SIZE, CELL_SIZE);
+  private nextAnimalId = 1;
+  /** Animals waiting to respawn: kind and the tick they come back. */
+  private readonly animalRespawns: { kind: AnimalKindT; tick: number }[] = [];
+  private readonly deadAnimals: Animal[] = [];
+  private readonly visibleAnimals: Animal[] = [];
+  /** What animals.ts may ask of the world. */
+  private readonly animalWorld: AnimalWorld;
 
   private nextPlayerId = 1;
   private nextProjectileId = 1;
@@ -78,6 +94,8 @@ export class World {
 
   // Scratch arrays, reused every tick instead of allocated (no GC pressure).
   private readonly nearby: number[] = [];
+  /** A second scratch list, for lookups made while `nearby` is being walked. */
+  private readonly scratch: number[] = [];
   private readonly visiblePlayers: Player[] = [];
   private readonly newInfos: Player[] = [];
   private readonly staticAdds: StaticEntity[] = [];
@@ -91,7 +109,7 @@ export class World {
 
   private readonly sandbox: boolean;
 
-  constructor({ seed = 1337, sandbox = false }: WorldOptions = {}) {
+  constructor({ seed = 1337, sandbox = false, animals = true }: WorldOptions = {}) {
     this.sandbox = sandbox;
     this.resources = generateResources(seed);
     for (const r of this.resources) {
@@ -102,6 +120,198 @@ export class World {
     // Spawn points use their own sequence so they do not depend on the map's.
     let s = seed ^ 0x9e3779b9;
     this.rand = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+
+    const world = this;
+    this.animalWorld = {
+      get tickNo() { return world.tickNo; },
+      rand: this.rand,
+      players: this.players,
+      nearestPlayer: (x, y, range) => this.nearestPlayer(x, y, range),
+      animalAttack: (a, t) => this.animalAttack(a, t),
+    };
+    if (animals) {
+      ANIMALS.forEach((def, kind) => {
+        let left = def.count;
+        while (left > 0) {
+          const group = def.pack ? Math.min(left, def.pack[0] + Math.floor(this.rand() * (def.pack[1] - def.pack[0] + 1))) : 1;
+          this.spawnAnimalGroup(kind as AnimalKindT, group);
+          left -= group;
+        }
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ animals
+
+  /** Puts an animal at (x, y). Public so tests can stage encounters. */
+  spawnAnimal(kind: AnimalKindT, x: number, y: number): Animal {
+    while (this.animals.has(this.nextAnimalId)) this.nextAnimalId = (this.nextAnimalId % 65535) + 1;
+    const a = createAnimal(this.nextAnimalId, kind, x, y, this.rand);
+    this.nextAnimalId = (this.nextAnimalId % 65535) + 1;
+    this.animals.set(a.id, a);
+    return a;
+  }
+
+  /** A random free spot in the kind's biome, away from players, with `n` of them close together. */
+  private spawnAnimalGroup(kind: AnimalKindT, n: number): void {
+    const def = ANIMALS[kind];
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const x = 300 + this.rand() * (MAP_SIZE - 600);
+      const y = 300 + this.rand() * (MAP_SIZE - 600);
+      if (biomeAt(y) !== def.biome) continue;
+      const [minY, maxY] = homeBand(def.biome, y);
+      if (y < minY + def.radius * 3 || y > maxY - def.radius * 3) continue;
+      if (this.overlapsSolid(x, y, def.radius + 10) || this.nearestPlayer(x, y, 900)) continue;
+      for (let i = 0; i < n; i++) {
+        const ox = x + (i === 0 ? 0 : (this.rand() - 0.5) * 200);
+        const oy = Math.min(maxY - def.radius, Math.max(minY + def.radius, y + (i === 0 ? 0 : (this.rand() - 0.5) * 200)));
+        this.spawnAnimal(kind, ox, oy);
+      }
+      return;
+    }
+  }
+
+  private nearestPlayer(x: number, y: number, range: number): Player | null {
+    this.scratch.length = 0;
+    this.playerGrid.query(x - range, y - range, x + range, y + range, this.scratch);
+    let best: Player | null = null;
+    let bestD2 = range * range;
+    for (const id of this.scratch) {
+      const p = this.players.get(id);
+      if (!p || p.hp <= 0) continue;
+      const d2 = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private animalAttack(a: Animal, t: Player): void {
+    const def = ANIMALS[a.kind];
+    const ang = Math.atan2(t.y - a.y, t.x - a.x);
+    t.vx += Math.cos(ang) * 250;
+    t.vy += Math.sin(ang) * 250;
+    this.damage(t, def.damage, `a ${def.name.toLowerCase()}`, null);
+    if (def.poisonDps) {
+      t.poisonDps = def.poisonDps;
+      t.poisonTicks = (def.poisonSeconds ?? 0) * TICK_RATE;
+      t.poisonBy = `a ${def.name.toLowerCase()}`;
+    }
+  }
+
+  /** F: take the nearest friendly animal on a lead, or let go of the one you have. */
+  private toggleLead(p: Player): void {
+    if (p.leading) return this.releaseLead(p);
+    let best: Animal | null = null;
+    let bestD = Infinity;
+    for (const a of this.animals.values()) {
+      const def = ANIMALS[a.kind];
+      if (!def.leadable || a.leaderId) continue;
+      const d = Math.hypot(a.x - p.x, a.y - p.y) - def.radius - PLAYER_RADIUS;
+      if (d < LEAD_REACH && d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    if (!best) return this.notice(p, "No animal to lead nearby");
+    best.leaderId = p.id;
+    p.leading = best.id;
+  }
+
+  private releaseLead(p: Player): void {
+    const a = this.animals.get(p.leading);
+    if (a && a.leaderId === p.id) a.leaderId = 0;
+    p.leading = 0;
+  }
+
+  private damageAnimal(a: Animal, amount: number, source: Player | null, fromX: number, fromY: number): void {
+    if (a.hp <= 0) return;
+    a.hp -= amount;
+    this.sendDamageTextAt(a.x, a.y - ANIMALS[a.kind].radius, amount);
+    onAnimalHurt(a, source, fromX, fromY);
+    if (a.hp > 0) return;
+    this.deadAnimals.push(a);
+    if (source) {
+      // Moomoo hands the meat straight to the killer.
+      const def = ANIMALS[a.kind];
+      source.materials[Material.Food] += def.food;
+      this.addXp(source, def.xp);
+      source.statsDirty = true;
+    }
+  }
+
+  /** Think, move, and keep the animal grid current. */
+  private updateAnimals(): void {
+    for (const a of this.animals.values()) {
+      thinkAnimal(a, this.animalWorld);
+      moveAnimal(a);
+      const leader = a.leaderId ? this.players.get(a.leaderId) : undefined;
+      if (leader && Math.hypot(leader.x - a.x, leader.y - a.y) > LEAD_BREAK) this.releaseLead(leader);
+    }
+    this.animalGrid.clear();
+    for (const a of this.animals.values()) this.animalGrid.insert(a.id, a.x, a.y, ANIMALS[a.kind].radius);
+  }
+
+  /** Animals bump into solid things and players; spikes hurt them, crediting the spike's owner. */
+  private resolveAnimalCollisions(): void {
+    for (const a of this.animals.values()) {
+      const r = ANIMALS[a.kind].radius;
+      this.nearby.length = 0;
+      this.staticGrid.query(a.x - r, a.y - r, a.x + r, a.y + r, this.nearby);
+      for (const id of this.nearby) {
+        const s = this.statics[id]!;
+        if (s.radius === 0) continue;
+        const dx = a.x - s.x;
+        const dy = a.y - s.y;
+        const min = r + s.radius;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= min * min) continue;
+        const d = Math.sqrt(d2) || 0.0001;
+        a.x += (dx / d) * (min - d);
+        a.y += (dy / d) * (min - d);
+        if (s instanceof Structure && s.def.damage && this.tickNo - a.lastStingTick >= STING_COOLDOWN_TICKS) {
+          a.lastStingTick = this.tickNo;
+          a.vx += (dx / d) * SPIKE_KNOCKBACK;
+          a.vy += (dy / d) * SPIKE_KNOCKBACK;
+          this.damageAnimal(a, s.def.damage, this.players.get(s.ownerId) ?? null, s.x, s.y);
+        }
+      }
+      this.nearby.length = 0;
+      this.playerGrid.query(a.x - r, a.y - r, a.x + r, a.y + r, this.nearby);
+      for (const id of this.nearby) {
+        const p = this.players.get(id);
+        if (!p) continue;
+        const dx = p.x - a.x;
+        const dy = p.y - a.y;
+        const min = r + PLAYER_RADIUS;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= min * min) continue;
+        const d = Math.sqrt(d2) || 0.0001;
+        const half = (min - d) / 2;
+        a.x -= (dx / d) * half;
+        a.y -= (dy / d) * half;
+        p.x += (dx / d) * half;
+        p.y += (dy / d) * half;
+      }
+      a.y = clamp(a.y, a.minY, a.maxY);
+    }
+  }
+
+  private removeDeadAnimals(): void {
+    for (const a of this.deadAnimals) {
+      if (!this.animals.delete(a.id)) continue;
+      const leader = a.leaderId ? this.players.get(a.leaderId) : undefined;
+      if (leader) leader.leading = 0;
+      this.animalRespawns.push({ kind: a.kind, tick: this.tickNo + ANIMAL_RESPAWN_TICKS });
+    }
+    this.deadAnimals.length = 0;
+    for (let i = this.animalRespawns.length - 1; i >= 0; i--) {
+      if (this.animalRespawns[i].tick > this.tickNo) continue;
+      this.spawnAnimalGroup(this.animalRespawns[i].kind, 1);
+      this.animalRespawns.splice(i, 1);
+    }
   }
 
   // ------------------------------------------------------------------ connections
@@ -113,7 +323,10 @@ export class World {
 
   removeConnection(conn: Connection): void {
     this.connections.delete(conn);
-    if (conn.player) this.players.delete(conn.player.id);
+    if (conn.player) {
+      this.releaseLead(conn.player);
+      this.players.delete(conn.player.id);
+    }
     conn.player = null;
     // Moomoo removes your buildings when you leave the server.
     for (const s of this.owned.get(conn.id) ?? []) this.removeStructure(s);
@@ -154,7 +367,9 @@ export class World {
     this.applyInputs();
     this.movePlayers();
     this.rebuildPlayerGrid();
+    this.updateAnimals();
     this.resolveCollisions();
+    this.resolveAnimalCollisions();
     this.combat();
     this.worldSystems();
     this.cleanup();
@@ -171,6 +386,7 @@ export class World {
       const p = conn.player;
       if (!p) {
         conn.pendingSelect = conn.pendingUpgrade = null;
+        conn.pendingLead = false;
         continue;
       }
       p.flags = 0;
@@ -185,6 +401,10 @@ export class World {
       if (conn.pendingUpgrade !== null) {
         chooseUpgrade(p, conn.pendingUpgrade);
         conn.pendingUpgrade = null;
+      }
+      if (conn.pendingLead) {
+        this.toggleLead(p);
+        conn.pendingLead = false;
       }
     }
   }
@@ -562,6 +782,19 @@ export class World {
         hitPlayer = q;
       }
     }
+    let hitAnimal: Animal | null = null;
+    this.nearby.length = 0;
+    this.animalGrid.query(x0 - 60, y0 - 60, x1 + 60, y1 + 60, this.nearby);
+    for (const id of this.nearby) {
+      const a = this.animals.get(id);
+      if (!a || a.hp <= 0) continue;
+      const t = sweepCircle(pr.x, pr.y, dx, dy, a.x, a.y, ANIMALS[a.kind].radius);
+      if (t < bestT) {
+        bestT = t;
+        hitAnimal = a;
+        hitPlayer = null;
+      }
+    }
     if (!pr.high) {
       this.nearby.length = 0;
       this.staticGrid.query(x0 - 100, y0 - 100, x1 + 100, y1 + 100, this.nearby);
@@ -574,6 +807,7 @@ export class World {
           bestT = t;
           hitStatic = s;
           hitPlayer = null;
+          hitAnimal = null;
         }
       }
     }
@@ -592,6 +826,9 @@ export class World {
         hitPlayer.poisonTicks = pr.poisonSeconds * TICK_RATE;
         hitPlayer.poisonBy = pr.ownerName;
       }
+    } else if (hitAnimal) {
+      const owner = this.players.get(pr.ownerId) ?? null;
+      this.damageAnimal(hitAnimal, pr.damage, owner, pr.x - Math.cos(pr.angle) * 100, pr.y - Math.sin(pr.angle) * 100);
     } else if (hitStatic) {
       if (hitStatic instanceof Structure && hitStatic.breakable) {
         hitStatic.hp -= pr.damage;
@@ -768,6 +1005,21 @@ export class World {
       q.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
       this.damage(q, w.damage, p.name, p);
     }
+
+    this.nearby.length = 0;
+    this.animalGrid.query(p.x - reach - 60, p.y - reach - 60, p.x + reach + 60, p.y + reach + 60, this.nearby);
+    for (const id of this.nearby) {
+      const a = this.animals.get(id);
+      if (!a || a.hp <= 0) continue;
+      const dx = a.x - p.x;
+      const dy = a.y - p.y;
+      if (Math.sqrt(dx * dx + dy * dy) - ANIMALS[a.kind].radius > reach) continue;
+      const toTarget = Math.atan2(dy, dx);
+      if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
+      a.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
+      a.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
+      this.damageAnimal(a, w.damage, p, p.x, p.y);
+    }
   }
 
   private gather(p: Player, material: number, amount: number, xpPerUnit: number): void {
@@ -780,6 +1032,8 @@ export class World {
     if (target.hp <= 0) return;
     target.hp -= amount;
     target.lastHitBy = sourceName;
+    // Taking damage snaps the rope, so you can't steal animals mid-fight.
+    if (target.leading) this.releaseLead(target);
     target.statsDirty = true;
     this.sendDamageText(target, amount);
     if (target.hp <= 0) {
@@ -788,6 +1042,18 @@ export class World {
         source.kills++;
         source.statsDirty = true;
       }
+    }
+  }
+
+  /** Floating numbers above an animal, for everyone looking at that spot. */
+  private sendDamageTextAt(x: number, y: number, amount: number): void {
+    const msg = encodeDamageText(this.writer, { x, y, amount });
+    const hw = VIEW_WIDTH / 2 + VIEW_MARGIN;
+    const hh = VIEW_HEIGHT / 2 + VIEW_MARGIN;
+    for (const c of this.connections) {
+      const cx = c.player ? c.player.x : c.viewX;
+      const cy = c.player ? c.player.y : c.viewY;
+      if (Math.abs(x - cx) <= hw && Math.abs(y - cy) <= hh) c.send(msg);
     }
   }
 
@@ -841,9 +1107,11 @@ export class World {
   private cleanup(): void {
     for (const s of this.broken) this.removeStructure(s);
     this.broken.length = 0;
+    this.removeDeadAnimals();
 
     for (const p of this.deaths) {
       if (!this.players.delete(p.id)) continue;
+      this.releaseLead(p);
       this.padTick.delete(p.id);
       const conn = this.connectionOf(p);
       if (!conn) continue;
@@ -884,6 +1152,15 @@ export class World {
       }
       for (const [id, seen] of conn.knownPlayers) if (seen !== this.tickNo) conn.knownPlayers.delete(id);
 
+      // Animals move, so like players they are sent in full while in view.
+      this.visibleAnimals.length = 0;
+      this.nearby.length = 0;
+      this.animalGrid.query(x0, y0, x1, y1, this.nearby);
+      for (const id of this.nearby) {
+        const a = this.animals.get(id);
+        if (a && a.x >= x0 && a.x <= x1 && a.y >= y0 && a.y <= y1) this.visibleAnimals.push(a);
+      }
+
       // Statics: only what entered or left view since last tick. A destroyed
       // building is simply no longer in the grid, so it shows up as a remove.
       this.staticAdds.length = 0;
@@ -903,7 +1180,7 @@ export class World {
         }
       }
 
-      conn.send(encodeSnapshot(this.writer, this.tickNo, this.newInfos, this.visiblePlayers, this.staticAdds, this.removes));
+      conn.send(encodeSnapshot(this.writer, this.tickNo, this.newInfos, this.visiblePlayers, this.visibleAnimals, this.staticAdds, this.removes));
 
       if (p && p.statsDirty) {
         conn.send(encodeStats(this.writer, {

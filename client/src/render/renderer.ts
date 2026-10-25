@@ -1,5 +1,5 @@
 // Draws one frame. Layers, bottom to top: ground, pads and traps, rocks and
-// buildings, players, trees and windmill blades, arrows, names and health
+// buildings, lead ropes, animals, players, trees and windmill blades, arrows, names and health
 // bars, floating numbers.
 //
 // Camera: we scale so that a VIEW_WIDTH x VIEW_HEIGHT area of the world fills
@@ -10,7 +10,8 @@ import {
   Biome, DESERT_START, ITEMS, MAP_SIZE, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
   VIEW_HEIGHT, VIEW_WIDTH, isStructureKind,
 } from "@upperworld/shared";
-import type { GameState, RenderPlayer, StaticObject } from "../state.ts";
+import type { GameState, RenderAnimal, RenderPlayer, StaticObject } from "../state.ts";
+import { drawAnimal, drawAnimalHealth, drawLead } from "./animals.ts";
 import { GROUND_COLORS, OUT_OF_MAP } from "./colors.ts";
 import { drawNameAndHealth, drawPlayer } from "./player.ts";
 import { drawWindmillBlades, itemSprite } from "./items.ts";
@@ -26,6 +27,7 @@ export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private scale = 1;
   private readonly players: RenderPlayer[] = [];
+  private readonly animals: RenderAnimal[] = [];
   private readonly ground: StaticObject[] = [];
   private readonly below: StaticObject[] = [];
   private readonly above: StaticObject[] = [];
@@ -51,6 +53,7 @@ export class Renderer {
     const { ctx, canvas } = this;
     const renderTime = state.renderTime();
     const players = state.interpolatedPlayers(this.players);
+    const animals = state.interpolatedAnimals(this.animals);
 
     const me = players.find((p) => p.id === state.myId);
     if (me) {
@@ -88,10 +91,16 @@ export class Renderer {
     const now = performance.now();
     for (const s of this.ground) this.drawStatic(s, now);
     for (const s of this.below) this.drawStatic(s, now);
+    for (const a of animals) {
+      const leader = a.leaderId ? players.find((p) => p.id === a.leaderId) : undefined;
+      if (leader) drawLead(ctx, leader.x, leader.y, a.x, a.y);
+    }
+    for (const a of animals) drawAnimal(ctx, a.kind, a.x, a.y, a.angle);
     for (const p of players) drawPlayer(ctx, p, renderTime);
     for (const s of this.above) this.drawStatic(s, now);
     for (const s of this.mills) this.drawBlades(s, now);
     this.drawProjectiles(state, renderTime);
+    for (const a of animals) drawAnimalHealth(ctx, a.kind, a.x, a.y, a.hpPercent);
     for (const p of players) drawNameAndHealth(ctx, p, p.id === state.myId);
     this.drawTexts(state, now);
   }

@@ -18,7 +18,7 @@ function atAge(c: TestClient, age: number) {
 }
 
 function duel() {
-  const world = new World();
+  const world = new World({ animals: false });
   const shooter = connect(world, "shooter");
   const target = connect(world, "target");
   const [x, y] = clearSpot(world, 500);
@@ -54,7 +54,7 @@ const run = (world: World, ticks: number) => {
 
 describe("class tree", () => {
   it("offers Melee or Archer at age 3, then the other branch's weapon at age 6", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     atAge(c, 3);
     expect(upgradeOptions(c.player)).toEqual([card("Melee"), card("Archer")]);
@@ -73,7 +73,7 @@ describe("class tree", () => {
   });
 
   it("only offers your own branch's cards", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     atAge(c, 3);
     chooseUpgrade(c.player, card("Melee"));
@@ -84,7 +84,7 @@ describe("class tree", () => {
   });
 
   it("gives the Heavy Knight 20% more health and keeps the health fraction", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     c.player.cls = ClassId.Melee;
     c.player.hp = 50;
@@ -95,7 +95,7 @@ describe("class tree", () => {
   });
 
   it("makes the Samurai swing faster", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     const normal = reloadTicks(c.player, WeaponId.Katana, DT_MS);
     c.player.cls = ClassId.Samurai;
@@ -103,7 +103,7 @@ describe("class tree", () => {
   });
 
   it("offers the triple crossbow at 22 only to a Huntsman with the crossbow", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     c.player.cls = ClassId.Huntsman;
     c.player.secondary = WeaponId.LargeBow;
@@ -114,7 +114,7 @@ describe("class tree", () => {
   });
 
   it("drops age-up points past the last card age instead of hoarding them", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     c.player.upgradeAge = 23;
     c.player.upgradePoints = 2;

@@ -34,6 +34,7 @@ input.onFood = () => {
 };
 input.onAutoAttackChange = (on) => hud.setAutoAttack(on);
 input.onLockAimChange = (on) => hud.setLockAim(on);
+input.onLead = () => net.lead();
 
 net.onOpen = () => hud.setConnected(true);
 net.onClose = () => {

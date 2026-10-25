@@ -25,7 +25,7 @@ function build(world: World, c: TestClient, item: ItemIdT, angle = 0) {
 }
 
 function setup(names = ["builder"]) {
-  const world = new World();
+  const world = new World({ animals: false });
   const clients = names.map((n) => connect(world, n));
   const [x, y] = clearSpot(world);
   clients.forEach((c, i) => {

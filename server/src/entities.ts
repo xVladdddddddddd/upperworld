@@ -5,7 +5,7 @@
 import {
   BASE_MAX_XP, ClassId, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
   PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WeaponId,
-  type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
+  type AnimalKindT, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
 
 /**
@@ -107,6 +107,8 @@ export class Player {
   reloadSecondary = 0;
   /** Last tick this player stood on a platform; their arrows then fly over buildings. */
   platformTick = -1;
+  /** Animal on this player's lead (F), or 0. */
+  leading = 0;
   /** Snapshot flags for this tick (PlayerFlag bits); cleared every tick. */
   flags = 0;
   /** Tick of the last cactus or spike hit, so touching one hurts in pulses, not 20 times a second. */
@@ -184,4 +186,43 @@ export class Projectile {
     readonly poisonDps: number,
     readonly poisonSeconds: number,
   ) {}
+}
+
+/** What an animal is doing; see animals.ts. */
+export const AnimalState = { Wander: 0, Flee: 1, Chase: 2 } as const;
+
+/** A moving creature. Like Player, every field is set in the same order so V8 keeps one shape. */
+export class Animal {
+  vx = 0;
+  vy = 0;
+  angle: number;
+  hp: number;
+  state: number = AnimalState.Wander;
+  /** Ticks left in the current state (wander leg, flee, neutral chase). */
+  timer = 0;
+  /** Walking during a wander leg, or standing still. */
+  moving = false;
+  /** Player being chased, or the one that scared it. */
+  targetId = 0;
+  fleeX = 0;
+  fleeY = 0;
+  attackTicks = 0;
+  lastStingTick = -1000;
+  /** Player leading it on a rope (F), or 0. */
+  leaderId = 0;
+
+  constructor(
+    readonly id: number,
+    readonly kind: AnimalKindT,
+    public x: number,
+    public y: number,
+    /** It stays between these heights, so wolves stay in the snow and cows never swim. */
+    readonly minY: number,
+    readonly maxY: number,
+    hp: number,
+    angle: number,
+  ) {
+    this.hp = hp;
+    this.angle = angle;
+  }
 }

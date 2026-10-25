@@ -29,6 +29,8 @@ export class Input {
   onFood: () => void = () => {};
   onAutoAttackChange: (on: boolean) => void = () => {};
   onLockAimChange: (on: boolean) => void = () => {};
+  /** F: lead an animal, or let it go. */
+  onLead: () => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -47,6 +49,8 @@ export class Input {
         this.lockAim = !this.lockAim;
         this.lockedAim = this.aim;
         this.onLockAimChange(this.lockAim);
+      } else if (!e.repeat && e.code === "KeyF") {
+        this.onLead();
       } else if (!e.repeat && e.code === "KeyQ") {
         this.onFood();
       } else if (!e.repeat && /^Digit[1-9]$/.test(e.code)) {

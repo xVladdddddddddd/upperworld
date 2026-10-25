@@ -4,7 +4,7 @@ import { MATERIAL_COUNT } from "../src/data/resources.ts";
 import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
 import {
   ClientMsg, ServerMsg, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
-  encodeChooseUpgrade, encodeInput, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
+  encodeChooseUpgrade, encodeInput, encodeLead, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, NO_STATIC, encodeStats, encodeUpgrades, encodeWelcome,
 } from "../src/protocol.ts";
 
@@ -30,6 +30,7 @@ describe("client messages", () => {
   it("SelectItem and ChooseUpgrade", () => {
     expect(decodeClientMessage(encodeSelectItem(w, { item: 255 }))).toEqual({ type: ClientMsg.SelectItem, item: 255 });
     expect(decodeClientMessage(encodeChooseUpgrade(w, { item: 4 }))).toEqual({ type: ClientMsg.ChooseUpgrade, item: 4 });
+    expect(decodeClientMessage(encodeLead(w))).toEqual({ type: ClientMsg.Lead });
   });
 
   it("rejects unknown and truncated messages", () => {
@@ -46,13 +47,15 @@ describe("server messages", () => {
 
   it("Snapshot round-trips players, infos, adds and removes", () => {
     const player = { id: 7, x: 1043.6, y: 877.2, angle: 2, hp: 37, maxHp: 100, weapon: 0, held: 1, flags: 1, cls: 5, name: "A", skin: 2 };
+    const cow = { id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hp: 200, leaderId: 7 };
     const res = { id: 300, kind: 70, x: 100, y: 14400, size: 55, angle: q(1), ownerId: 7 };
-    const m = decodeServerMessage(encodeSnapshot(w, 123456, [player], [player], [res], [1, 2, 65535]));
+    const m = decodeServerMessage(encodeSnapshot(w, 123456, [player], [player], [cow], [res], [1, 2, 65535]));
     expect(m).toEqual({
       type: ServerMsg.Snapshot,
       tick: 123456,
       playerInfos: [{ id: 7, name: "A", skin: 2 }],
       players: [{ id: 7, x: 1044, y: 877, angle: q(2), hpPercent: 37, weapon: 0, held: 1, flags: 1, cls: 5 }],
+      animals: [{ id: 4, kind: 3, x: 50, y: 60, angle: q(-1), hpPercent: 50, leaderId: 7 }],
       staticAdds: [res],
       staticRemoves: [1, 2, 65535],
     });
@@ -60,7 +63,7 @@ describe("server messages", () => {
 
   it("Snapshot clamps positions into the map", () => {
     const p = { id: 1, x: -50, y: 99999, angle: 0, hp: 100, maxHp: 100, weapon: 0, held: 0, flags: 0, cls: 0 };
-    const m = decodeServerMessage(encodeSnapshot(w, 1, [], [p], [], []));
+    const m = decodeServerMessage(encodeSnapshot(w, 1, [], [p], [], [], []));
     expect(m.type === ServerMsg.Snapshot && m.players[0]).toMatchObject({ x: 0, y: 14400 });
   });
 
