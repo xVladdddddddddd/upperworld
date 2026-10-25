@@ -80,13 +80,14 @@ input.onChat = () => chatBox.open();
 chatBox.onSend = (text) => net.chat(text);
 
 net.onOpen = () => hud.setConnected(true);
-net.onClose = () => {
+net.onClose = (reason) => {
   state.reset();
   chest.show({ id: NO_STATIC, slots: [] });
   input.enabled = false;
   hud.setConnected(false);
-  hud.showMenu("Disconnected from the server. Reconnecting…");
-  setTimeout(() => net.connect(), 2000);
+  const full = reason === "server full";
+  hud.showMenu(full ? "The server is full. Trying again…" : "Disconnected from the server. Reconnecting…");
+  setTimeout(() => net.connect(), full ? 5000 : 2000);
 };
 net.onMessage = handleMessage;
 

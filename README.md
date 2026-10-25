@@ -31,6 +31,8 @@ npm run build      # bundle the client into client/dist
 npm start          # one process serves client/dist and the game on :8081 (PORT to change)
 ```
 
+To put it online for friends, see [DEPLOY.md](DEPLOY.md).
+
 ## Controls
 
 WASD or arrows to move, mouse to aim, left click or space to hit, E to toggle
@@ -144,4 +146,4 @@ From the architecture plan:
 9. Social, in three parts:
    - 9a ✅ Tribes (found, join requests, kick, leave) and chat bubbles
    - 9b ✅ Moomoo hat shop: 30 hats bought with gold, with their moomoo effects
-   - 9c Deploy one public server
+   - 9c ✅ Ready to deploy: one process serves everything, `/health`, player cap, heartbeat, Dockerfile, [DEPLOY.md](DEPLOY.md)
