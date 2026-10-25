@@ -701,7 +701,7 @@ export class World {
       this.spawnProjectile(new Projectile(
         this.nextProjId(), proj.kind,
         p.x + Math.cos(angle) * PLAYER_RADIUS, p.y + Math.sin(angle) * PLAYER_RADIUS,
-        angle, proj.speed, range, w.damage * SKINS[p.weaponSkin].damageMult, p.id, p.name, high,
+        angle, proj.speed, range, w.damage * SKINS[p.skins[p.secondary]].damageMult, p.id, p.name, high,
         proj.poisonDps ?? 0, proj.poisonSeconds ?? 0,
       ), NO_STATIC);
     }
@@ -863,7 +863,12 @@ export class World {
       this.damageAnimal(hitAnimal, pr.damage, owner, pr.x - Math.cos(pr.angle) * 100, pr.y - Math.sin(pr.angle) * 100);
     } else if (hitStatic) {
       // Your own and your allies' buildings stop the arrow but take no damage.
-      if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
+      const shooter = this.players.get(pr.ownerId);
+      if (hitStatic instanceof Structure && hitStatic.def.anvil && shooter && pr.kind !== ProjectileKind.TurretShot && this.isAlly(hitStatic.ownerId, shooter)) {
+        // Shooting your own anvil forges your bow.
+        const problem = forgeAtAnvil(shooter, shooter.secondary);
+        if (problem) this.notice(shooter, problem);
+      } else if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
         hitStatic.hp -= pr.damage;
         if (hitStatic.hp <= 0) this.broken.push(hitStatic);
       }
@@ -988,7 +993,7 @@ export class World {
    */
   private swing(p: Player): void {
     const w = WEAPONS[p.primary];
-    const skin = SKINS[p.weaponSkin];
+    const skin = SKINS[p.skins[p.primary]];
     const dmg = w.damage * skin.damageMult;
     p.reloadPrimary = reloadTicks(p, p.primary, DT_MS);
     p.flags |= PlayerFlag.Swing;
@@ -1017,7 +1022,7 @@ export class World {
           blocked = !this.harvest(p, st);
         } else if (st.def.anvil && this.isAlly(st.ownerId, p)) {
           // Your (or a tribemate's) anvil forges instead of taking damage.
-          const problem = forgeAtAnvil(p);
+          const problem = forgeAtAnvil(p, p.primary);
           if (problem) this.notice(p, problem);
           blocked = problem !== null;
         } else if (st.def.gathers !== undefined) {
@@ -1265,7 +1270,7 @@ export class World {
           hp: Math.max(0, p.hp), maxHp: p.maxHp, age: p.age, xp: p.xp, maxXp: p.maxXp,
           kills: p.kills, materials: p.materials, items: p.items,
           primary: p.primary, secondary: p.secondary, cls: p.cls, placed: this.placedCounts(p.id),
-          weaponSkin: p.weaponSkin,
+          skins: p.skins,
         }));
       }
       if (p && p.upgradesDirty) {

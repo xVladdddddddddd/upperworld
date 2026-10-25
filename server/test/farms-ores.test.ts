@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, ITEMS, ItemId, Material, SKINS, STRUCTURE_KIND_BASE, ServerMsg,
+  Button, HELD_SECONDARY, ITEMS, ItemId, Material, SKINS, STRUCTURE_KIND_BASE, ServerMsg,
   TICK_RATE, WeaponId, WeaponSkin,
 } from "@upperworld/shared";
 import { World } from "../src/world.ts";
@@ -100,10 +100,35 @@ describe("anvil and ore weapon skins", () => {
     expect(c.received.some((m) => m.type === ServerMsg.Notice && m.text === "Ruby needs 100 ruby")).toBe(true);
   });
 
+  it("forges only the weapon you hit it with; shoot it to forge your bow", () => {
+    const { world, c } = setup();
+    c.player.primary = WeaponId.Sword;
+    c.player.secondary = WeaponId.NormalBow;
+    const anvil = placeAnvil(world, c);
+    c.player.materials[Material.Silver] = 1000;
+    hit(world, c);
+    expect(c.player.skins[WeaponId.Sword]).toBe(WeaponSkin.Silver);
+    expect(c.player.skins[WeaponId.NormalBow]).toBe(0);
+
+    c.player.x -= 200; // step back so the arrow has room
+    c.conn.pendingSelect = HELD_SECONDARY;
+    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+    world.tick();
+    c.conn.input = { move: 0, aim: 0, buttons: 0 };
+    run(world, 10);
+    expect(c.player.skins[WeaponId.NormalBow]).toBe(WeaponSkin.Silver);
+    expect(c.player.skins[WeaponId.Sword]).toBe(WeaponSkin.Silver);
+    expect(anvil.hp).toBe(ITEMS[ItemId.Anvil].hp);
+
+    // A new weapon from the class tree starts plain.
+    c.player.primary = WeaponId.Katana;
+    expect(c.player.skins[WeaponId.Katana]).toBe(0);
+  });
+
   it("forged skins raise damage", () => {
     const { world, c, x, y } = setup();
     c.player.primary = WeaponId.Katana;
-    c.player.weaponSkin = WeaponSkin.Diamond;
+    c.player.skins[WeaponId.Katana] = WeaponSkin.Diamond;
     const victim = connect(world, "victim");
     victim.player.x = x + 100;
     victim.player.y = y;
@@ -126,7 +151,7 @@ describe("anvil and ore weapon skins", () => {
 
   it("ruby makes hits bleed", () => {
     const { world, c, x, y } = setup();
-    c.player.weaponSkin = WeaponSkin.Ruby;
+    c.player.skins[c.player.primary] = WeaponSkin.Ruby;
     const victim = connect(world, "victim");
     victim.player.x = x + 80;
     victim.player.y = y;

@@ -171,7 +171,8 @@ export interface StatsMsg {
   cls: number;
   /** How many buildings of each ItemGroup you have placed, for "3 / 30" on hover. */
   placed: number[];
-  weaponSkin: number;
+  /** Ore skin (WeaponSkin) forged on each weapon, indexed by WeaponId. */
+  skins: number[];
 }
 
 export interface StaticHitMsg { id: number; angle: number; blocked: boolean }
@@ -249,7 +250,8 @@ export function encodeStats(w: BinaryWriter, m: StatsMsg): Uint8Array {
   for (const id of m.items) w.u8(id);
   w.u8(m.primary).u8(m.secondary).u8(m.cls).u8(m.placed.length);
   for (const n of m.placed) w.u8(n);
-  w.u8(m.weaponSkin);
+  w.u8(m.skins.length);
+  for (const n of m.skins) w.u8(n);
   return w.finish();
 }
 
@@ -341,8 +343,9 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       const primary = r.u8(), secondary = r.u8(), cls = r.u8();
       const placed: number[] = [];
       for (let n = r.u8(); n > 0; n--) placed.push(r.u8());
-      const weaponSkin = r.u8();
-      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed, weaponSkin };
+      const skins: number[] = [];
+      for (let n = r.u8(); n > 0; n--) skins.push(r.u8());
+      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed, skins };
     }
     case ServerMsg.StaticHit:
       return { type, id: r.u16(), angle: dequantizeAngle(r.u8()), blocked: r.u8() === 1 };

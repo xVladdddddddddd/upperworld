@@ -90,23 +90,24 @@ function applyClassCard(p: Player, card: number): void {
 
 /** Reload in ticks for a weapon, after the class perk and the emerald skin. */
 export function reloadTicks(p: Player, weapon: WeaponIdT | number, dtMs: number): number {
-  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult / SKINS[p.weaponSkin].attackSpeedMult;
+  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult / SKINS[p.skins[weapon]].attackSpeedMult;
   return Math.max(1, Math.round(ms / dtMs));
 }
 
 /**
- * Hitting your anvil: pays the next stage's ore and forges it. Returns what
- * to tell the player when it can't (last stage, or not enough ore).
+ * Hitting your anvil with a weapon (a swing, or an arrow from your bow) forges
+ * that one weapon's next stage and pays its ore. Returns what to tell the
+ * player when it can't (last stage, or not enough ore).
  */
-export function forgeAtAnvil(p: Player): string | null {
-  const next = nextSkin(p.weaponSkin);
-  if (next === null) return "Your weapons are already the best ore";
+export function forgeAtAnvil(p: Player, weapon: number): string | null {
+  const next = nextSkin(p.skins[weapon]);
+  if (next === null) return `Your ${WEAPONS[weapon].name.toLowerCase()} is already the best ore`;
   const skin = SKINS[next];
   if (p.materials[skin.material] < skin.cost) {
     return `${skin.name} needs ${skin.cost} ${MATERIAL_NAMES[skin.material].toLowerCase()}`;
   }
   p.materials[skin.material] -= skin.cost;
-  p.weaponSkin = next;
+  p.skins[weapon] = next;
   p.statsDirty = true;
   return null;
 }

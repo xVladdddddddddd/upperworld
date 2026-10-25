@@ -4,7 +4,7 @@
 
 import {
   BASE_MAX_XP, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
-  PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WeaponId,
+  PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WEAPONS, WeaponId,
   type AnimalKindT, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
 
@@ -142,8 +142,8 @@ export class Player {
   readonly materials = new Array<number>(MATERIAL_COUNT).fill(0);
   /** Hotbar items, at most one per item group. */
   readonly items: ItemIdT[] = [...STARTING_ITEMS];
-  /** Ore skin forged at the anvil (WeaponSkin). */
-  weaponSkin = 0;
+  /** Ore skin (WeaponSkin) forged at the anvil on each weapon, by WeaponId; a new weapon starts plain. */
+  readonly skins = new Array<number>(WEAPONS.length).fill(0);
   /** Age-ups not yet spent on a card, and the age whose cards come next. */
   upgradePoints = 0;
   upgradeAge = 2;
@@ -161,6 +161,11 @@ export class Player {
   /** The weapon in hand, as snapshots send it. */
   get weapon(): number {
     return this.held === HELD_SECONDARY ? this.secondary : this.primary;
+  }
+
+  /** Skin of the weapon in hand, as drawn. */
+  get weaponSkin(): number {
+    return this.skins[this.weapon] ?? 0;
   }
 
   /** Moomoo's leaderboard score is gold; gems add their value so miners rank up too. */

@@ -30,7 +30,7 @@ const base = { attackSpeedMult: 1, bleedDps: 0, bleedSeconds: 0 };
 /** Indexed by WeaponSkin, in forging order. */
 export const SKINS: readonly SkinDef[] = [
   { name: "", material: Material.Wood, cost: 0, damageMult: 1, ...base, color: "#c9cdd1", edge: "#9aa0a6" },
-  { name: "Silver", material: Material.Silver, cost: 100, damageMult: 1.03, ...base, color: "#eef1f4", edge: "#b9c0c7" },
+  { name: "Silver", material: Material.Silver, cost: 100, damageMult: 1.03, ...base, color: "#f4f8fd", edge: "#7f9cbf" },
   { name: "Sapphire", material: Material.Sapphire, cost: 100, damageMult: 1.06, ...base, color: "#5a6fe0", edge: "#3a48a8" },
   { name: "Ruby", material: Material.Ruby, cost: 100, damageMult: 1.08, ...base, bleedDps: 4, bleedSeconds: 3, color: "#d24848", edge: "#962a2a" },
   { name: "Emerald", material: Material.Emerald, cost: 80, damageMult: 1.1, ...base, attackSpeedMult: 1.1, color: "#3fc277", edge: "#24854d" },

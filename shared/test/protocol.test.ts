@@ -69,7 +69,7 @@ describe("server messages", () => {
 
   it("Stats", () => {
     const materials = Array.from({ length: MATERIAL_COUNT }, (_, i) => i * 1000);
-    const m = { hp: 55, maxHp: 120, age: 9, xp: 1234, maxXp: 5000, kills: 3, materials, items: [0, 4, 7, 10], primary: 3, secondary: 255, cls: 3, placed: [0, 30, 2], weaponSkin: 5 };
+    const m = { hp: 55, maxHp: 120, age: 9, xp: 1234, maxXp: 5000, kills: 3, materials, items: [0, 4, 7, 10], primary: 3, secondary: 255, cls: 3, placed: [0, 30, 2], skins: [0, 5, 0, 2] };
     expect(decodeServerMessage(encodeStats(w, m))).toEqual({ type: ServerMsg.Stats, ...m });
   });
 
