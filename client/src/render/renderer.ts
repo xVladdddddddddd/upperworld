@@ -7,8 +7,8 @@
 // camera point is at the centre of the screen.
 
 import {
-  Biome, DESERT_START, ITEMS, MAP_SIZE, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
-  VIEW_HEIGHT, VIEW_WIDTH, isStructureKind,
+  Biome, DESERT_START, ITEMS, MAP_SIZE, PLACE_GAP, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
+  VIEW_HEIGHT, VIEW_WIDTH, findPlacement, isBuilding, isStructureKind, placeFootprint, terrainProblem,
 } from "@upperworld/shared";
 import type { GameState, RenderAnimal, RenderPlayer, StaticObject } from "../state.ts";
 import { drawAnimal, drawAnimalHealth, drawLead } from "./animals.ts";
@@ -33,6 +33,9 @@ export class Renderer {
   private readonly above: StaticObject[] = [];
   private readonly mills: StaticObject[] = [];
   private myId: number | null = null;
+  private readonly nearMe: StaticObject[] = [];
+  /** The aim we are sending right now (not the interpolated one), for the building preview. */
+  aim = 0;
   /** Where the camera looks; follows our player, or stays where we died. */
   cameraX = MAP_SIZE / 2;
   cameraY = MAP_SIZE / 2;
@@ -96,6 +99,7 @@ export class Renderer {
       if (leader) drawLead(ctx, leader.x, leader.y, a.x, a.y);
     }
     for (const a of animals) drawAnimal(ctx, a.kind, a.x, a.y, a.angle);
+    if (me && state.alive) this.drawPlacementGhost(state, me);
     for (const p of players) drawPlayer(ctx, p, renderTime);
     for (const s of this.above) this.drawStatic(s, now);
     for (const s of this.mills) this.drawBlades(s, now);
@@ -167,6 +171,59 @@ export class Renderer {
     ctx.restore();
   }
 
+  /**
+   * With a building in hand, a see-through copy shows where a click would put
+   * it, using the same rule as the server (shared/src/placement.ts). Red means
+   * there is no room. Enemy traps we can't see may still block it.
+   */
+  private drawPlacementGhost(state: GameState, me: RenderPlayer): void {
+    const def = ITEMS[state.held];
+    if (!def || !isBuilding(def)) return;
+    const scale = def.scale!;
+    const near = this.nearMe;
+    near.length = 0;
+    const reach = 2 * scale + 500;
+    for (const s of state.statics.values()) {
+      if (Math.abs(s.x - me.x) < reach && Math.abs(s.y - me.y) < reach) near.push(s);
+    }
+    const spot = findPlacement(me.x, me.y, this.aim, scale, (x, y) => {
+      const terrain = terrainProblem(x, y, scale);
+      if (terrain) return terrain;
+      for (const s of near) {
+        const d2 = (s.x - x) ** 2 + (s.y - y) ** 2;
+        if (d2 < (placeFootprint(s.size, colliderRadius(s)) + scale) ** 2) return "blocked";
+        if (isStructureKind(s.kind) && s.ownerId !== this.myId) {
+          const block = ITEMS[s.kind - STRUCTURE_KIND_BASE].blockRadius;
+          if (block && d2 < (block + scale) ** 2) return "blocker";
+        }
+      }
+      return null;
+    });
+    const ok = typeof spot !== "string";
+    const dist = PLAYER_RADIUS + scale + PLACE_GAP;
+    const x = ok ? spot.x : me.x + Math.cos(this.aim) * dist;
+    const y = ok ? spot.y : me.y + Math.sin(this.aim) * dist;
+    const angle = ok ? spot.angle : this.aim;
+    const { ctx } = this;
+    const half = scale * 1.15;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = ok ? 0.45 : 0.3;
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.drawImage(itemSprite(state.held, scale), -half, -half, half * 2, half * 2);
+    ctx.restore();
+    if (!ok) {
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.arc(0, 0, scale, 0, Math.PI * 2);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#e05555";
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private drawBlades(s: StaticObject, now: number): void {
     const def = ITEMS[s.kind - STRUCTURE_KIND_BASE];
     const { ctx } = this;
@@ -217,4 +274,10 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
   }
+}
+
+/** The solid part of a static thing, as the server computes it (0 = walk over it). */
+function colliderRadius(s: StaticObject): number {
+  if (isStructureKind(s.kind)) return s.size * (ITEMS[s.kind - STRUCTURE_KIND_BASE].colliderScale ?? 1);
+  return s.size * RESOURCES[s.kind].colliderScale;
 }

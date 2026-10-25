@@ -12,9 +12,10 @@ import {
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, encodeStats,
   encodeUpgrades, encodeWelcome, isBuilding,
   type AnimalKindT, type ItemIdT, type JoinMsg, type LeaderboardEntry,
+  findPlacement, placeFootprint, terrainProblem, type PlaceProblem,
 } from "@upperworld/shared";
 import {
-  LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, moveAnimal, onAnimalHurt, thinkAnimal, type AnimalWorld,
+  LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, isHome, keepHome, moveAnimal, onAnimalHurt, thinkAnimal, type AnimalWorld,
 } from "./animals.ts";
 import type { Connection } from "./connection.ts";
 import { Animal, Player, Projectile, Resource, Structure, type StaticEntity } from "./entities.ts";
@@ -159,7 +160,7 @@ export class World {
       const x = 300 + this.rand() * (MAP_SIZE - 600);
       const y = 300 + this.rand() * (MAP_SIZE - 600);
       if (biomeAt(y) !== def.biome) continue;
-      const [minY, maxY] = homeBand(def.biome, y);
+      const [minY, maxY] = homeBand(def.biome);
       if (y < minY + def.radius * 3 || y > maxY - def.radius * 3) continue;
       if (this.overlapsSolid(x, y, def.radius + 10) || this.nearestPlayer(x, y, 900)) continue;
       for (let i = 0; i < n; i++) {
@@ -242,10 +243,17 @@ export class World {
     }
   }
 
+  /** True if the animal is on a lead held by this player or one of their allies: they can't hurt it. */
+  private ledBy(a: Animal, playerId: number): boolean {
+    return a.leaderId !== 0 && this.allied(a.leaderId, playerId);
+  }
+
   /** Think, move, and keep the animal grid current. */
   private updateAnimals(): void {
     for (const a of this.animals.values()) {
+      if (a.trappedBy && !this.structures.has(a.trappedBy)) a.trappedBy = 0;
       thinkAnimal(a, this.animalWorld);
+      if (a.trappedBy) a.vx = a.vy = 0;
       moveAnimal(a);
       const leader = a.leaderId ? this.players.get(a.leaderId) : undefined;
       if (leader && Math.hypot(leader.x - a.x, leader.y - a.y) > LEAD_BREAK) this.releaseLead(leader);
@@ -258,20 +266,29 @@ export class World {
   private resolveAnimalCollisions(): void {
     for (const a of this.animals.values()) {
       const r = ANIMALS[a.kind].radius;
+      const home = isHome(a);
       this.nearby.length = 0;
       this.staticGrid.query(a.x - r, a.y - r, a.x + r, a.y + r, this.nearby);
       for (const id of this.nearby) {
         const s = this.statics[id]!;
-        if (s.radius === 0) continue;
         const dx = a.x - s.x;
         const dy = a.y - s.y;
+        if (s.radius === 0) {
+          // Pit traps catch animals too, except one you (or an ally) are leading.
+          const tr = s.size * PAD_TRIGGER;
+          if (s instanceof Structure && s.def.trap && !a.trappedBy && !this.ledBy(a, s.ownerId) && dx * dx + dy * dy < tr * tr) {
+            a.trappedBy = s.id;
+            this.revealTrap(s);
+          }
+          continue;
+        }
         const min = r + s.radius;
         const d2 = dx * dx + dy * dy;
         if (d2 >= min * min) continue;
         const d = Math.sqrt(d2) || 0.0001;
         a.x += (dx / d) * (min - d);
         a.y += (dy / d) * (min - d);
-        if (s instanceof Structure && s.def.damage && this.tickNo - a.lastStingTick >= STING_COOLDOWN_TICKS) {
+        if (s instanceof Structure && s.def.damage && !this.ledBy(a, s.ownerId) && this.tickNo - a.lastStingTick >= STING_COOLDOWN_TICKS) {
           a.lastStingTick = this.tickNo;
           a.vx += (dx / d) * SPIKE_KNOCKBACK;
           a.vy += (dy / d) * SPIKE_KNOCKBACK;
@@ -295,7 +312,7 @@ export class World {
         p.x += (dx / d) * half;
         p.y += (dy / d) * half;
       }
-      a.y = clamp(a.y, a.minY, a.maxY);
+      if (home) keepHome(a);
     }
   }
 
@@ -589,6 +606,13 @@ export class World {
     }
   }
 
+  /** Once a trap has caught something, everyone can see it. */
+  private revealTrap(s: Structure): void {
+    if (s.revealed) return;
+    s.revealed = true;
+    for (const c of this.connections) c.knownStatics.delete(s.id);
+  }
+
   /** A player stands on a pad or trap. */
   private touchPad(p: Player, s: Structure): void {
     const def = s.def;
@@ -599,11 +623,7 @@ export class World {
     if (def.trap) {
       if (!this.isAlly(s.ownerId, p) && !p.trappedBy) {
         p.trappedBy = s.id;
-        // Once it has caught someone, everyone can see it.
-        if (!s.revealed) {
-          s.revealed = true;
-          for (const c of this.connections) c.knownStatics.delete(s.id);
-        }
+        this.revealTrap(s);
       }
       return;
     }
@@ -787,7 +807,7 @@ export class World {
     this.animalGrid.query(x0 - 60, y0 - 60, x1 + 60, y1 + 60, this.nearby);
     for (const id of this.nearby) {
       const a = this.animals.get(id);
-      if (!a || a.hp <= 0) continue;
+      if (!a || a.hp <= 0 || this.ledBy(a, pr.ownerId)) continue;
       const t = sweepCircle(pr.x, pr.y, dx, dy, a.x, a.y, ANIMALS[a.kind].radius);
       if (t < bestT) {
         bestT = t;
@@ -800,8 +820,9 @@ export class World {
       this.staticGrid.query(x0 - 100, y0 - 100, x1 + 100, y1 + 100, this.nearby);
       for (const id of this.nearby) {
         const s = this.statics[id]!;
-        // Walk-over pads do not stop arrows, and you can shoot over your own buildings.
-        if (s.radius === 0 || (s instanceof Structure && this.allied(s.ownerId, pr.ownerId))) continue;
+        // Walk-over pads do not stop arrows. Walls stop everyone's, your own
+        // included, as in moomoo: stand on a platform to shoot over them.
+        if (s.radius === 0) continue;
         const t = sweepCircle(pr.x, pr.y, dx, dy, s.x, s.y, s.radius);
         if (t < bestT) {
           bestT = t;
@@ -830,7 +851,8 @@ export class World {
       const owner = this.players.get(pr.ownerId) ?? null;
       this.damageAnimal(hitAnimal, pr.damage, owner, pr.x - Math.cos(pr.angle) * 100, pr.y - Math.sin(pr.angle) * 100);
     } else if (hitStatic) {
-      if (hitStatic instanceof Structure && hitStatic.breakable) {
+      // Your own and your allies' buildings stop the arrow but take no damage.
+      if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
         hitStatic.hp -= pr.damage;
         if (hitStatic.hp <= 0) this.broken.push(hitStatic);
       }
@@ -876,9 +898,6 @@ export class World {
     const def = ITEMS[item];
     p.held = HELD_WEAPON; // moomoo puts the item away after one use, placed or not
     const scale = def.scale!;
-    const dist = PLAYER_RADIUS + scale + 5;
-    const x = p.x + Math.cos(p.angle) * dist;
-    const y = p.y + Math.sin(p.angle) * dist;
 
     if (!this.canAfford(p, item)) return this.notice(p, "Not enough resources");
     const mine = this.owned.get(p.id);
@@ -887,17 +906,20 @@ export class World {
     if (count >= GROUP_LIMITS[def.group]) {
       return this.notice(p, `${GROUP_NAMES[def.group]} limit reached (${GROUP_LIMITS[def.group]})`);
     }
-    if (x < scale || y < scale || x > MAP_SIZE - scale || y > MAP_SIZE - scale) return;
-    if (y + scale > RIVER_TOP && y - scale < RIVER_BOTTOM) return this.notice(p, "Can't build in the river");
-    if (!this.placementFree(p, x, y, scale)) return;
+    const spot = findPlacement(p.x, p.y, p.angle, scale, (x, y) => this.placeProblem(p, x, y, scale));
+    if (typeof spot === "string") {
+      if (spot === "river") this.notice(p, "Can't build in the river");
+      else if (spot === "blocker") this.notice(p, "An enemy blocker is too close");
+      return;
+    }
 
     const id = this.allocStaticId();
     if (id < 0) return;
     this.pay(p, item);
-    const s = new Structure(id, item, x, y, p.angle, p.id);
+    const s = new Structure(id, item, spot.x, spot.y, spot.angle, p.id);
     this.statics[id] = s;
     this.structures.set(id, s);
-    this.staticGrid.insert(id, x, y, s.size);
+    this.staticGrid.insert(id, spot.x, spot.y, s.size);
     if (!mine) this.owned.set(p.id, new Set([s]));
     else mine.add(s);
   }
@@ -909,7 +931,9 @@ export class World {
   }
 
   /** Moomoo's rule: nothing may overlap, and enemy blockers keep a zone clear. */
-  private placementFree(p: Player, x: number, y: number, scale: number): boolean {
+  private placeProblem(p: Player, x: number, y: number, scale: number): PlaceProblem | null {
+    const terrain = terrainProblem(x, y, scale);
+    if (terrain) return terrain;
     const reach = scale + 400; // covers the largest blocker radius
     this.nearby.length = 0;
     this.staticGrid.query(x - reach, y - reach, x + reach, y + reach, this.nearby);
@@ -917,14 +941,12 @@ export class World {
       const s = this.statics[id]!;
       const d2 = (s.x - x) ** 2 + (s.y - y) ** 2;
       // Trees and bushes count with their trunk, so you can build under the canopy.
-      const other = s.radius > 0 ? s.radius : s.size;
-      if (d2 < (other + scale) ** 2) return false;
+      if (d2 < (placeFootprint(s.size, s.radius) + scale) ** 2) return "blocked";
       if (s instanceof Structure && s.def.blockRadius && !this.isAlly(s.ownerId, p) && d2 < (s.def.blockRadius + scale) ** 2) {
-        this.notice(p, "An enemy blocker is too close");
-        return false;
+        return "blocker";
       }
     }
-    return true;
+    return null;
   }
 
   private allocStaticId(): number {
@@ -1010,7 +1032,7 @@ export class World {
     this.animalGrid.query(p.x - reach - 60, p.y - reach - 60, p.x + reach + 60, p.y + reach + 60, this.nearby);
     for (const id of this.nearby) {
       const a = this.animals.get(id);
-      if (!a || a.hp <= 0) continue;
+      if (!a || a.hp <= 0 || this.ledBy(a, p.id)) continue;
       const dx = a.x - p.x;
       const dy = a.y - p.y;
       if (Math.sqrt(dx * dx + dy * dy) - ANIMALS[a.kind].radius > reach) continue;

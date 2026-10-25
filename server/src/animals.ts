@@ -5,8 +5,8 @@
 // option `animals: false`) or reworked without touching the rest of the game.
 
 import {
-  ANIMALS, Behavior, Biome, DT, DT_MS, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, RIVER_BOTTOM, RIVER_TOP,
-  SNOW_END, DESERT_START, TICK_RATE,
+  ANIMALS, Behavior, Biome, DT, DT_MS, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, RIVER_CURRENT, RIVER_SPEED_MULT,
+  SNOW_END, DESERT_START, TICK_RATE, biomeAt,
   type AnimalKindT,
 } from "@upperworld/shared";
 import { Animal, AnimalState, type Player } from "./entities.ts";
@@ -36,16 +36,16 @@ export interface AnimalWorld {
   animalAttack(a: Animal, target: Player): void;
 }
 
-/** The band of map an animal of this biome lives in. Grassland animals keep to their side of the river. */
-export function homeBand(biome: number, y: number): [number, number] {
+/** The band of map an animal of this biome lives in. Grassland animals may wade across the river. */
+export function homeBand(biome: number): [number, number] {
   if (biome === Biome.Snow) return [0, SNOW_END];
   if (biome === Biome.Desert) return [DESERT_START, MAP_SIZE];
-  return y < RIVER_TOP ? [SNOW_END, RIVER_TOP] : [RIVER_BOTTOM, DESERT_START];
+  return [SNOW_END, DESERT_START];
 }
 
 export function createAnimal(id: number, kind: AnimalKindT, x: number, y: number, rand: () => number): Animal {
   const def = ANIMALS[kind];
-  const [minY, maxY] = homeBand(def.biome, y);
+  const [minY, maxY] = homeBand(def.biome);
   return new Animal(id, kind, x, y, minY + def.radius, maxY - def.radius, def.hp, rand() * Math.PI * 2);
 }
 
@@ -125,7 +125,11 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
     }
     if (a.state === AnimalState.Wander) {
       if (a.timer === 0) startWander(a, w);
-      if (a.moving) {
+      if (a.y < a.minY || a.y > a.maxY) {
+        // Let go of the rope far from home: walk back.
+        speed = def.walkSpeed;
+        dir = a.y < a.minY ? Math.PI / 2 : -Math.PI / 2;
+      } else if (a.moving) {
         speed = def.walkSpeed;
         dir = a.angle;
         // Turn back at the edge of home.
@@ -140,11 +144,28 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
   if (speed > 0) a.angle = turnToward(a.angle, dir, TURN);
 }
 
-/** Integrates velocity and keeps the animal in its home band. */
+/** Integrates velocity. Water slows animals and carries them downstream, as it does players. */
 export function moveAnimal(a: Animal): void {
+  const home = isHome(a);
+  const inRiver = biomeAt(a.y) === Biome.River;
+  const k = inRiver ? RIVER_SPEED_MULT : 1;
+  a.x += a.vx * k * DT;
+  a.y += a.vy * k * DT;
+  if (inRiver && !a.trappedBy) a.x += RIVER_CURRENT * DT;
   const r = ANIMALS[a.kind].radius;
-  a.x = Math.min(MAP_SIZE - r, Math.max(r, a.x + a.vx * DT));
-  a.y = Math.min(a.maxY, Math.max(a.minY, a.y + a.vy * DT));
+  a.x = Math.min(MAP_SIZE - r, Math.max(r, a.x));
+  a.y = Math.min(MAP_SIZE - r, Math.max(r, a.y));
+  if (home) keepHome(a);
+}
+
+/** Inside its home band, and not on a lead (a led animal goes wherever it is led). */
+export function isHome(a: Animal): boolean {
+  return !a.leaderId && a.y >= a.minY && a.y <= a.maxY;
+}
+
+/** Stops an animal that was home from leaving; one outside walks back on its own. */
+export function keepHome(a: Animal): void {
+  a.y = Math.min(a.maxY, Math.max(a.minY, a.y));
 }
 
 function startWander(a: Animal, w: AnimalWorld): void {

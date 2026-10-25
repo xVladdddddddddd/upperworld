@@ -122,6 +122,7 @@ setInterval(() => {
 }, DT_MS);
 
 function frame(): void {
+  renderer.aim = input.current().aim;
   renderer.draw(state);
   hud.drawMinimap(state.alive ? renderer.cameraX : null, state.alive ? renderer.cameraY : null);
   requestAnimationFrame(frame);

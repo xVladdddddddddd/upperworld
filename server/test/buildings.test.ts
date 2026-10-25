@@ -63,6 +63,17 @@ describe("placing buildings", () => {
     expect(world.structures.size).toBe(1);
   });
 
+  it("snaps a wall placed slightly into another so the two touch, with no gap", () => {
+    const { world, clients: [c] } = setup();
+    build(world, c, ItemId.WoodWall, 0);
+    build(world, c, ItemId.WoodWall, (40 * Math.PI) / 180); // straight ahead would overlap the first
+    const [a, b] = [...world.structures.values()];
+    expect(b).toBeDefined();
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    expect(d).toBeGreaterThanOrEqual(a.size + b.size);
+    expect(d).toBeLessThan(a.size + b.size + 8);
+  });
+
   it("refuses to build in the river", () => {
     const { world, clients: [c] } = setup();
     c.player.y = RIVER_Y;
