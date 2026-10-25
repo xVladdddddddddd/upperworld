@@ -6,7 +6,7 @@
 
 import {
   CLASS_CARDS, CLASS_CARD_BASE, CLASSES, HELD_WEAPON, ITEMS, LAST_CARD_AGE, NO_WEAPON, PLAYER_MAX_HP,
-  WEAPONS, classCard, isClassCard,
+  SKINS, WEAPONS, classCard, isClassCard,
   type ItemIdT, type WeaponIdT,
 } from "@upperworld/shared";
 import type { Player } from "./entities.ts";
@@ -88,10 +88,22 @@ function applyClassCard(p: Player, card: number): void {
   }
 }
 
-/** Reload in ticks for a weapon, after the class's attack speed perk. */
+/** Reload in ticks for a weapon, after the class perk and the emerald skin. */
 export function reloadTicks(p: Player, weapon: WeaponIdT | number, dtMs: number): number {
-  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult;
+  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult / SKINS[p.weaponSkin].attackSpeedMult;
   return Math.max(1, Math.round(ms / dtMs));
+}
+
+/** After mining: the best skin whose ore target is met. */
+export function updateWeaponSkin(p: Player): void {
+  let best = 0;
+  SKINS.forEach((skin, i) => {
+    if (i > 0 && p.mined[skin.material] >= skin.mined) best = i;
+  });
+  if (best !== p.weaponSkin) {
+    p.weaponSkin = best;
+    p.statsDirty = true;
+  }
 }
 
 export function hasSecondary(p: Player): boolean {

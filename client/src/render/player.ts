@@ -70,7 +70,7 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
     const pull = 1 - punch;
     ctx.save();
     ctx.translate(bowX, 0);
-    drawWeapon(ctx, weapon, pull * 0.8);
+    drawWeapon(ctx, weapon, pull * 0.8, p.weaponSkin);
     ctx.restore();
     circle(ctx, bowX, -6, HAND_RADIUS, skin, 5.5);
     circle(ctx, bowX - 10 - pull * 16, 8, HAND_RADIUS, skin, 5.5);
@@ -84,7 +84,7 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
     ctx.save();
     ctx.translate(hx, hy);
     ctx.rotate(-0.55);
-    drawWeapon(ctx, weapon);
+    drawWeapon(ctx, weapon, 0, p.weaponSkin);
     ctx.restore();
     circle(ctx, hx, hy, HAND_RADIUS, skin, 5.5);
     circle(ctx, hx - 4, hy - 26, HAND_RADIUS, skin, 5.5);

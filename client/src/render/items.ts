@@ -104,8 +104,45 @@ function drawFood(ctx: CanvasRenderingContext2D, item: number, s: number): void 
   }
 }
 
-/** The static part of an item, centred, facing +x. Windmill blades are drawn separately so they can spin. */
-export function drawItem(ctx: CanvasRenderingContext2D, item: number, s: number): void {
+/** Tilled soil with crops; `stage` 0 is seeds, the last stage is ripe wheat. */
+function farmPlot(ctx: CanvasRenderingContext2D, s: number, stage: number, stages: number): void {
+  roundRect(ctx, -s * 0.9, -s * 0.9, s * 1.8, s * 1.8, s * 0.2);
+  fillStroke(ctx, "#7a5533", s * 0.09);
+  const rows = [-0.5, 0, 0.5];
+  ctx.strokeStyle = "#5e3f24";
+  ctx.lineWidth = s * 0.12;
+  ctx.beginPath();
+  for (const y of rows) {
+    ctx.moveTo(-s * 0.7, y * s);
+    ctx.lineTo(s * 0.7, y * s);
+  }
+  ctx.stroke();
+  const ripe = stage >= stages;
+  for (const y of rows) {
+    for (const x of [-0.5, 0, 0.5]) {
+      if (stage === 0) {
+        ctx.save();
+        ctx.translate(x * s, y * s);
+        circle(ctx, s * 0.06, "#c9a86b", 0);
+        ctx.restore();
+        continue;
+      }
+      const r = s * (0.1 + 0.07 * stage);
+      ctx.save();
+      ctx.translate(x * s, y * s);
+      circle(ctx, r, ripe ? "#e3c14d" : "#6aa84f", s * 0.05);
+      if (ripe) circle(ctx, r * 0.45, "#f4dc7a", 0);
+      ctx.restore();
+    }
+  }
+}
+
+/**
+ * The static part of an item, centred, facing +x. Windmill blades are drawn
+ * separately so they can spin. `state` is the server's per-object state (a
+ * farm plot's growth stage); icons pass the default, which shows it grown.
+ */
+export function drawItem(ctx: CanvasRenderingContext2D, item: number, s: number, state = 255): void {
   switch (item) {
     case ItemId.Apple:
     case ItemId.Cookie:
@@ -179,6 +216,10 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: number, s: number)
       fillStroke(ctx, "#5a5d61", s * 0.09);
       circle(ctx, s * 0.5, STONE_LIGHT, s * 0.09);
       return circle(ctx, s * 0.22, "#5a5d61", 0);
+    case ItemId.FarmPlot: {
+      const stages = ITEMS[item].farm!.stages;
+      return farmPlot(ctx, s, Math.min(state, stages), stages);
+    }
     case ItemId.Platform: {
       roundRect(ctx, -s * 0.9, -s * 0.9, s * 1.8, s * 1.8, s * 0.12);
       fillStroke(ctx, WOOD, s * 0.09);
@@ -206,8 +247,8 @@ export function drawWindmillBlades(ctx: CanvasRenderingContext2D, s: number): vo
   circle(ctx, s * 0.3, WOOD_LIGHT, s * 0.09);
 }
 
-export function itemSprite(item: number, size: number): HTMLCanvasElement {
-  return cachedSprite(`i${item}:${size}`, size * 1.15, (ctx) => drawItem(ctx, item, size));
+export function itemSprite(item: number, size: number, state = 255): HTMLCanvasElement {
+  return cachedSprite(`i${item}:${size}:${state}`, size * 1.15, (ctx) => drawItem(ctx, item, size, state));
 }
 
 /** Hotbar and upgrade-card icon, as a data URL so HTML can show it. */
