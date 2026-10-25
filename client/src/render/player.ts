@@ -1,9 +1,10 @@
 // A player in moomoo.io style: a round body with two round hands in front,
 // facing the mouse. Fists punch with alternating hands.
 
-import { HeldItem, PLAYER_RADIUS, SKIN_COLORS, WEAPONS } from "@upperworld/shared";
+import { HELD_WEAPON, ITEMS, PLAYER_RADIUS, SKIN_COLORS, WEAPONS, isBuilding } from "@upperworld/shared";
 import type { RenderPlayer } from "../state.ts";
 import { PLAYER_OUTLINE } from "./colors.ts";
+import { drawItem, drawWindmillBlades } from "./items.ts";
 
 const HAND_RADIUS = 15;
 const HAND_SPREAD = 0.78;
@@ -21,12 +22,21 @@ function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, 
   }
 }
 
-function drawApple(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  circle(ctx, x, y, 13, "#c13a3a", 4);
-  ctx.fillStyle = "#6a9a36";
-  ctx.beginPath();
-  ctx.ellipse(x + 4, y - 13, 6, 3, -0.6, 0, Math.PI * 2);
-  ctx.fill();
+/** The item in your hands: buildings are held out in front, food in the right hand. */
+function drawHeldItem(ctx: CanvasRenderingContext2D, item: number): void {
+  const def = ITEMS[item];
+  if (!def) return;
+  ctx.save();
+  if (isBuilding(def)) {
+    const s = (def.scale ?? 40) * 0.6;
+    ctx.translate(PLAYER_RADIUS + s * 0.7, 0);
+    drawItem(ctx, item, s);
+    if (def.pps) drawWindmillBlades(ctx, s);
+  } else {
+    ctx.translate(HAND_DIST * Math.cos(HAND_SPREAD) + 12, HAND_DIST * Math.sin(HAND_SPREAD) + 4);
+    drawItem(ctx, item, 15);
+  }
+  ctx.restore();
 }
 
 /** `renderTime` is server time in ms, used to play the punch animation. */
@@ -48,8 +58,8 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
     const hx = Math.cos(spread * side) * dist;
     const hy = Math.sin(spread * side) * dist;
     circle(ctx, hx, hy, HAND_RADIUS, skin, 5.5);
-    if (side === 1 && p.held === HeldItem.Apple) drawApple(ctx, hx + 10, hy + 6);
   }
+  if (p.held !== HELD_WEAPON) drawHeldItem(ctx, p.held);
   circle(ctx, 0, 0, PLAYER_RADIUS, skin, 5.5);
   ctx.restore();
 }

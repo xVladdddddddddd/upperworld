@@ -1,24 +1,162 @@
-// Hotbar items other than weapons. Moomoo's building items join this list in
-// milestone 6.
+// Hotbar items: foods and moomoo's classic buildings. Each row is data, not a
+// class. Numbers come from moomoo.io where we know them; the design doc keeps
+// all of moomoo's buildings ("Kept from moomoo, unchanged and standalone").
+//
+// Unlocking works like moomoo: every age-up gives one pick among the items
+// whose `age` is the next unclaimed age, and an item with `pre` replaces that
+// earlier item in your hotbar (stone wall replaces wood wall). Ages 3, 6, 10,
+// 16 and 22 hold no items, because the design doc puts class picks there.
 
 import { Material, type MaterialId } from "./resources.ts";
 
-/** What the player holds. Slot 0 is always the primary weapon. */
-export const HeldItem = {
-  Weapon: 0,
-  Apple: 1,
+export const ItemId = {
+  Apple: 0,
+  Cookie: 1,
+  Cheese: 2,
+  WoodWall: 3,
+  StoneWall: 4,
+  CastleWall: 5,
+  Spikes: 6,
+  GreaterSpikes: 7,
+  PoisonSpikes: 8,
+  SpinningSpikes: 9,
+  Windmill: 10,
+  FasterWindmill: 11,
+  PowerMill: 12,
+  Mine: 13,
+  Sapling: 14,
+  PitTrap: 15,
+  BoostPad: 16,
+  HealingPad: 17,
+  Blocker: 18,
+  Teleporter: 19,
+  SpawnPad: 20,
 } as const;
-export type HeldItemId = (typeof HeldItem)[keyof typeof HeldItem];
+export type ItemIdT = (typeof ItemId)[keyof typeof ItemId];
 
-export interface ConsumableDef {
+/** `held` value meaning "the weapon", since item ids start at 0. */
+export const HELD_WEAPON = 255;
+
+/** Items in one group share a hotbar slot and a per-player building limit. */
+export const ItemGroup = {
+  Food: 0,
+  Wall: 1,
+  Spike: 2,
+  Mill: 3,
+  Mine: 4,
+  Sapling: 5,
+  Trap: 6,
+  Booster: 7,
+  HealPad: 8,
+  Blocker: 9,
+  Teleporter: 10,
+  SpawnPad: 11,
+} as const;
+
+/** Moomoo's per-player limits for each building group. */
+export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1];
+export const GROUP_NAMES: readonly string[] = [
+  "Food", "Wall", "Spike", "Windmill", "Mine", "Sapling", "Trap", "Boost pad",
+  "Healing pad", "Blocker", "Teleporter", "Spawn pad",
+];
+
+export interface Cost { readonly material: MaterialId; readonly amount: number }
+
+export interface ItemDef {
   readonly name: string;
-  readonly heal: number;
-  readonly cost: readonly { material: MaterialId; amount: number }[];
+  readonly description: string;
+  readonly group: number;
+  /** Age at which it is offered as a pick; 1 = you start with it. */
+  readonly age: number;
+  /** The item this one upgrades (must own it to be offered this). */
+  readonly pre?: ItemIdT;
+  readonly cost: readonly Cost[];
+
+  // Foods
+  readonly heal?: number;
+  /** Extra healing over time: hp per second, for `regenSeconds`. */
+  readonly regen?: number;
+  readonly regenSeconds?: number;
+
+  // Buildings
+  /** Drawn radius. */
+  readonly scale?: number;
+  /** Collision radius as a fraction of scale; 0 = you walk over it (pads, traps). */
+  readonly colliderScale?: number;
+  /** Building health; 0 = cannot be broken (mine, sapling), as in moomoo. */
+  readonly hp?: number;
+  /** Contact damage to enemies (spikes). */
+  readonly damage?: number;
+  /** Poison on contact: damage per second, for this many seconds. */
+  readonly poisonDps?: number;
+  readonly poisonSeconds?: number;
+  /** Gold per second to the owner (windmills). */
+  readonly pps?: number;
+  /** Behaves like a resource node: hitting it gives this material (mine, sapling). */
+  readonly gathers?: MaterialId;
+  /** Enemies that step in are stuck until it breaks; hidden from enemies. */
+  readonly trap?: boolean;
+  /** Speed added in the pad's direction, units per second. */
+  readonly boost?: number;
+  /** Health per second while standing on it. */
+  readonly healPerSecond?: number;
+  /** Enemies cannot build within this radius. */
+  readonly blockRadius?: number;
+  /** Stepping on it sends you to a random spot. */
+  readonly teleport?: boolean;
+  /** You respawn here instead of at a random spot. */
+  readonly spawnPoint?: boolean;
+  /** Purely visual rotation speed in radians per second. */
+  readonly spin?: number;
 }
 
-/** Moomoo's apple: 10 food for 20 health. */
-export const APPLE: ConsumableDef = {
-  name: "Apple",
-  heal: 20,
-  cost: [{ material: Material.Food, amount: 10 }],
-};
+const W = Material.Wood, F = Material.Food, S = Material.Stone;
+const c = (...pairs: [MaterialId, number][]): Cost[] => pairs.map(([material, amount]) => ({ material, amount }));
+
+/** Indexed by ItemId. */
+export const ITEMS: readonly ItemDef[] = [
+  { name: "Apple", description: "Restores 20 health", group: ItemGroup.Food, age: 1, cost: c([F, 10]), heal: 20 },
+  { name: "Cookie", description: "Restores 40 health", group: ItemGroup.Food, age: 2, pre: ItemId.Apple, cost: c([F, 15]), heal: 40 },
+  { name: "Cheese", description: "Restores 30 health, then 10 per second for 5 seconds", group: ItemGroup.Food, age: 7, pre: ItemId.Cookie, cost: c([F, 25]), heal: 30, regen: 10, regenSeconds: 5 },
+
+  { name: "Wood wall", description: "Blocks enemies", group: ItemGroup.Wall, age: 1, cost: c([W, 10]), scale: 50, colliderScale: 1, hp: 380 },
+  { name: "Stone wall", description: "Sturdier wall", group: ItemGroup.Wall, age: 2, pre: ItemId.WoodWall, cost: c([S, 25]), scale: 50, colliderScale: 1, hp: 900 },
+  { name: "Castle wall", description: "The strongest wall", group: ItemGroup.Wall, age: 7, pre: ItemId.StoneWall, cost: c([S, 35]), scale: 52, colliderScale: 1, hp: 1500 },
+
+  { name: "Spikes", description: "Hurts enemies that touch it", group: ItemGroup.Spike, age: 1, cost: c([W, 20], [S, 5]), scale: 49, colliderScale: 1, hp: 400, damage: 20 },
+  { name: "Greater spikes", description: "Hurts enemies more", group: ItemGroup.Spike, age: 5, pre: ItemId.Spikes, cost: c([W, 30], [S, 10]), scale: 52, colliderScale: 1, hp: 500, damage: 35 },
+  { name: "Poison spikes", description: "Hurts and poisons enemies", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 35], [S, 15]), scale: 52, colliderScale: 1, hp: 600, damage: 30, poisonDps: 5, poisonSeconds: 5 },
+  { name: "Spinning spikes", description: "Hurts enemies the most", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 30], [S, 20]), scale: 52, colliderScale: 1, hp: 500, damage: 45, spin: 1.5 },
+
+  { name: "Windmill", description: "Generates 1 gold per second", group: ItemGroup.Mill, age: 1, cost: c([W, 50], [S, 10]), scale: 45, colliderScale: 1, hp: 400, pps: 1, spin: 1.6 },
+  { name: "Faster windmill", description: "Generates 1.5 gold per second", group: ItemGroup.Mill, age: 5, pre: ItemId.Windmill, cost: c([W, 60], [S, 20]), scale: 47, colliderScale: 1, hp: 500, pps: 1.5, spin: 2.5 },
+  { name: "Power mill", description: "Generates 2 gold per second", group: ItemGroup.Mill, age: 8, pre: ItemId.FasterWindmill, cost: c([W, 100], [S, 50]), scale: 47, colliderScale: 1, hp: 800, pps: 2, spin: 5 },
+
+  { name: "Mine", description: "Gives stone when hit", group: ItemGroup.Mine, age: 5, cost: c([W, 20], [S, 100]), scale: 60, colliderScale: 1, hp: 0, gathers: S },
+  { name: "Sapling", description: "Gives wood when hit", group: ItemGroup.Sapling, age: 5, cost: c([W, 150]), scale: 70, colliderScale: 0.5, hp: 0, gathers: W },
+
+  { name: "Pit trap", description: "Traps enemies in place; hidden from them", group: ItemGroup.Trap, age: 4, cost: c([W, 30], [S, 30]), scale: 50, colliderScale: 0, hp: 500, trap: true },
+  { name: "Boost pad", description: "Launches you forward", group: ItemGroup.Booster, age: 4, cost: c([W, 5], [S, 20]), scale: 45, colliderScale: 0, hp: 150, boost: 900 },
+
+  { name: "Healing pad", description: "Heals 15 health per second while you stand on it", group: ItemGroup.HealPad, age: 7, cost: c([W, 30], [F, 10]), scale: 45, colliderScale: 0, hp: 400, healPerSecond: 15 },
+  { name: "Blocker", description: "Enemies cannot build near it", group: ItemGroup.Blocker, age: 7, cost: c([W, 30], [S, 25]), scale: 45, colliderScale: 0, hp: 400, blockRadius: 300 },
+  { name: "Teleporter", description: "Teleports you to a random place", group: ItemGroup.Teleporter, age: 7, cost: c([W, 60], [S, 60]), scale: 45, colliderScale: 0, hp: 200, teleport: true },
+  { name: "Spawn pad", description: "You respawn here", group: ItemGroup.SpawnPad, age: 9, cost: c([W, 100], [S, 100]), scale: 45, colliderScale: 0, hp: 400, spawnPoint: true },
+];
+
+/** What every new player starts with (moomoo's age 1 kit). */
+export const STARTING_ITEMS: readonly ItemIdT[] = [ItemId.Apple, ItemId.WoodWall, ItemId.Spikes, ItemId.Windmill];
+
+/** Building kinds share the static "kind" byte with resources; they start here. */
+export const STRUCTURE_KIND_BASE = 64;
+
+export function isStructureKind(kind: number): boolean {
+  return kind >= STRUCTURE_KIND_BASE;
+}
+
+export function isBuilding(item: ItemDef): boolean {
+  return item.scale !== undefined;
+}
+
+/** The highest age with an item pick; after it, age-ups give no cards until classes arrive. */
+export const LAST_ITEM_AGE = Math.max(...ITEMS.map((i) => i.age));

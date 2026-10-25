@@ -54,7 +54,9 @@ const http = createServer((req, res) => {
   createReadStream(file).pipe(res);
 });
 
-const world = new World();
+// `--sandbox` (npm run dev:sandbox) starts a testing server; see WorldOptions.
+const sandbox = process.argv.includes("--sandbox");
+const world = new World({ sandbox });
 const wss = new WebSocketServer({ server: http, path: "/ws", maxPayload: 1024 });
 
 wss.on("connection", (ws: WebSocket) => {
@@ -99,6 +101,9 @@ wss.on("connection", (ws: WebSocket) => {
         case ClientMsg.SelectItem:
           conn.pendingSelect = msg.item;
           break;
+        case ClientMsg.ChooseUpgrade:
+          conn.pendingUpgrade = msg.item;
+          break;
       }
     } catch {
       conn.kick("malformed message");
@@ -110,5 +115,5 @@ wss.on("connection", (ws: WebSocket) => {
 
 startLoop(() => world.tick());
 http.listen(PORT, () => {
-  console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources)`);
+  console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources${sandbox ? ", sandbox mode" : ""})`);
 });

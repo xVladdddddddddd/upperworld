@@ -18,6 +18,9 @@ npm run dev        # server on :8081 + client on http://localhost:5173 (hot relo
 
 Open http://localhost:5173 in two tabs to see two players.
 
+`npm run dev:sandbox` does the same but starts you with 5000 wood, food and
+stone and gives XP ten times faster, for trying buildings and age-ups quickly.
+
 Other commands:
 
 ```sh
@@ -30,8 +33,8 @@ npm start          # one process serves client/dist and the game on :8081 (PORT 
 ## Controls
 
 WASD or arrows to move, mouse to aim, left click or space to hit, E to toggle
-auto attack (weapons only, as in moomoo), Q (or 2) to
-hold an apple and click to eat it, 1 for your weapon.
+auto attack (weapons only, as in moomoo), 1 for your weapon, 2 to 9 to pick a
+hotbar item and click to use it (eat or place), Q for your food.
 
 ## How the code is organised
 
@@ -56,7 +59,8 @@ Three npm workspaces in one repo:
   (resources, later buildings) built once, one player grid rebuilt every tick.
 - `worldgen.ts`: seeded placement of trees, bushes, stone and the eight ores by
   biome.
-- `entities.ts`: `Player` and `Resource`. Plain classes with every field set in
+- `progression.ts`: age-up cards (which items are offered, picking one).
+- `entities.ts`: `Player`, `Resource` and `Structure`. Plain classes with every field set in
   the constructor so V8 can treat them like fixed-layout structs.
 
 ### Network (`shared/src/protocol.ts`, `shared/src/binary.ts`)
@@ -94,7 +98,7 @@ From the architecture plan:
 3. ✅ Binary protocol, with round-trip tests for every message
 4. ✅ A world: biomes, trees, bushes, stone, ores, collisions, camera, area of interest
 5. ✅ Gathering and combat: fists, tool tiers, health, apples, death and respawn
-6. Building: walls, spikes, windmills, traps with placement rules
+6. ✅ Building: all of moomoo's classic buildings and foods, placement rules, limits, age-up cards
 7. Progression: age-up choices, class tree, weapon upgrades, bows, poison
 8. Living world: animals, crops, settlements add-on
 9. Social: tribes, chat, deploy

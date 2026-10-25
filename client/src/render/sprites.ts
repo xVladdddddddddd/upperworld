@@ -11,9 +11,9 @@ import { OUTLINE } from "./colors.ts";
 const RES = 2;
 const cache = new Map<string, HTMLCanvasElement>();
 
-interface Blob { outline: string; fill: string; inner: string; lobes: number }
+export interface Blob { outline: string; fill: string; inner: string; lobes: number }
 
-const BLOBS: Record<number, Blob> = {
+export const BLOBS: Record<number, Blob> = {
   [ResourceKind.Tree]: { outline: "#2e5426", fill: "#3f7a2e", inner: "#4a8c3a", lobes: 8 },
   [ResourceKind.PineTree]: { outline: "#1f3d33", fill: "#2e5e4c", inner: "#3b7360", lobes: 10 },
   [ResourceKind.Bush]: { outline: "#7a2626", fill: "#b83434", inner: "#c94040", lobes: 8 },
@@ -38,7 +38,7 @@ const SPOT_LAYOUT: [number, number][] = [
 ];
 
 /** A scalloped blob: a ring of overlapping circles. Outline first, fill over it, then a lighter centre. */
-function drawBlob(ctx: CanvasRenderingContext2D, r: number, b: Blob): void {
+export function drawBlob(ctx: CanvasRenderingContext2D, r: number, b: Blob): void {
   const ring = (radius: number, lobeR: number, color: string, stroke: number) => {
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
@@ -61,7 +61,7 @@ function drawBlob(ctx: CanvasRenderingContext2D, r: number, b: Blob): void {
   ring(ringR * 0.72, lobeR * 0.74, b.inner, 0);
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
 }
@@ -100,26 +100,34 @@ function drawCactusSpikes(ctx: CanvasRenderingContext2D, r: number): void {
   }
 }
 
-/** Returns a cached canvas for this resource; draw it centred, at size * 2.2 world units wide. */
-export function resourceSprite(kind: number, size: number): HTMLCanvasElement {
-  const key = `${kind}:${size}`;
+/**
+ * Draws once into an offscreen canvas `half * 2` world units wide, centred on
+ * (0, 0), and returns it from the cache afterwards.
+ */
+export function cachedSprite(key: string, half: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   let c = cache.get(key);
   if (c) return c;
   c = document.createElement("canvas");
-  const half = size * 1.1;
   c.width = c.height = Math.ceil(half * 2 * RES);
   const ctx = c.getContext("2d")!;
   ctx.scale(RES, RES);
   ctx.translate(half, half);
-  const blob = BLOBS[kind];
-  if (blob) {
-    drawBlob(ctx, size, blob);
-    if (kind === ResourceKind.Cactus) drawCactusSpikes(ctx, size);
-  } else {
-    drawRock(ctx, size * 0.92, ORE_SPOTS[kind]);
-  }
+  draw(ctx);
   cache.set(key, c);
   return c;
+}
+
+/** Returns a cached canvas for this resource; draw it centred, at size * 2.2 world units wide. */
+export function resourceSprite(kind: number, size: number): HTMLCanvasElement {
+  return cachedSprite(`r${kind}:${size}`, size * 1.1, (ctx) => {
+    const blob = BLOBS[kind];
+    if (blob) {
+      drawBlob(ctx, size, blob);
+      if (kind === ResourceKind.Cactus) drawCactusSpikes(ctx, size);
+    } else {
+      drawRock(ctx, size * 0.92, ORE_SPOTS[kind]);
+    }
+  });
 }
 
 /** Trees, bushes and cacti are drawn over players (you can hide under a tree, as in moomoo); rocks under. */

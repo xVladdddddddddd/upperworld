@@ -14,16 +14,23 @@ export const ClientMsg = {
   Join: 1,
   Input: 2,
   SelectItem: 3,
+  // 4 is reserved for settlement placement (posts and segments).
+  ChooseUpgrade: 5,
 } as const;
 
 export const ServerMsg = {
   Welcome: 1,
   Snapshot: 2,
   Stats: 3,
-  ResourceHit: 4,
+  /** A resource or building was hit: the client wiggles it. */
+  StaticHit: 4,
   DamageText: 5,
   Died: 6,
   Leaderboard: 7,
+  /** Age-up cards to pick from. An empty list hides them. */
+  Upgrades: 8,
+  /** A short message for the player, e.g. "Wall limit reached". */
+  Notice: 9,
 } as const;
 
 /** Bits of Input.move. */
@@ -43,12 +50,15 @@ const pos = (v: number) => clamp(Math.round(v), 0, MAP_SIZE);
 
 export interface JoinMsg { name: string; skin: number }
 export interface InputMsg { move: number; aim: number; buttons: number }
+/** `item` is an ItemId, or HELD_WEAPON. */
 export interface SelectItemMsg { item: number }
+export interface ChooseUpgradeMsg { item: number }
 
 export type ClientMessage =
   | ({ type: typeof ClientMsg.Join } & JoinMsg)
   | ({ type: typeof ClientMsg.Input } & InputMsg)
-  | ({ type: typeof ClientMsg.SelectItem } & SelectItemMsg);
+  | ({ type: typeof ClientMsg.SelectItem } & SelectItemMsg)
+  | ({ type: typeof ClientMsg.ChooseUpgrade } & ChooseUpgradeMsg);
 
 export function encodeJoin(w: BinaryWriter, m: JoinMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Join).string(m.name.slice(0, MAX_NAME_LENGTH)).u8(m.skin).finish();
@@ -62,6 +72,10 @@ export function encodeSelectItem(w: BinaryWriter, m: SelectItemMsg): Uint8Array 
   return w.reset().u8(ClientMsg.SelectItem).u8(m.item).finish();
 }
 
+export function encodeChooseUpgrade(w: BinaryWriter, m: ChooseUpgradeMsg): Uint8Array {
+  return w.reset().u8(ClientMsg.ChooseUpgrade).u8(m.item).finish();
+}
+
 /** Throws DecodeError on short or unknown messages; the server then drops the client. */
 export function decodeClientMessage(data: Uint8Array): ClientMessage {
   const r = new BinaryReader(data);
@@ -72,6 +86,8 @@ export function decodeClientMessage(data: Uint8Array): ClientMessage {
     case ClientMsg.Input:
       return { type, move: r.u8(), aim: dequantizeAngle(r.u8()), buttons: r.u8() };
     case ClientMsg.SelectItem:
+      return { type, item: r.u8() };
+    case ClientMsg.ChooseUpgrade:
       return { type, item: r.u8() };
     default:
       throw new RangeError(`unknown client message ${type}`);
@@ -90,7 +106,7 @@ export interface PlayerStateLike {
   id: number; x: number; y: number; angle: number;
   hp: number; maxHp: number; weapon: number; held: number; flags: number;
 }
-export interface StaticLike { id: number; kind: number; x: number; y: number; size: number }
+export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number }
 
 /** One player as the client sees it. */
 export interface PlayerState {
@@ -98,7 +114,8 @@ export interface PlayerState {
   hpPercent: number; weapon: number; held: number; flags: number;
 }
 export interface PlayerInfo { id: number; name: string; skin: number }
-export interface StaticState { id: number; kind: number; x: number; y: number; size: number }
+/** A resource node or a building. `ownerId` is the builder's player id, 0 for nature. */
+export interface StaticState { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number }
 
 export interface SnapshotMsg {
   tick: number;
@@ -117,9 +134,13 @@ export interface StatsMsg {
   age: number; xp: number; maxXp: number; kills: number;
   /** Indexed by Material. */
   materials: number[];
+  /** Hotbar items the player owns (ItemIds). */
+  items: number[];
 }
 
-export interface ResourceHitMsg { id: number; angle: number; blocked: boolean }
+export interface StaticHitMsg { id: number; angle: number; blocked: boolean }
+export interface UpgradesMsg { points: number; options: number[] }
+export interface NoticeMsg { text: string }
 export interface DamageTextMsg { x: number; y: number; amount: number }
 export interface DiedMsg { killer: string }
 export interface LeaderboardEntry { id: number; name: string; score: number }
@@ -128,10 +149,12 @@ export type ServerMessage =
   | ({ type: typeof ServerMsg.Welcome } & WelcomeMsg)
   | ({ type: typeof ServerMsg.Snapshot } & SnapshotMsg)
   | ({ type: typeof ServerMsg.Stats } & StatsMsg)
-  | ({ type: typeof ServerMsg.ResourceHit } & ResourceHitMsg)
+  | ({ type: typeof ServerMsg.StaticHit } & StaticHitMsg)
   | ({ type: typeof ServerMsg.DamageText } & DamageTextMsg)
   | ({ type: typeof ServerMsg.Died } & DiedMsg)
-  | { type: typeof ServerMsg.Leaderboard; entries: LeaderboardEntry[] };
+  | { type: typeof ServerMsg.Leaderboard; entries: LeaderboardEntry[] }
+  | ({ type: typeof ServerMsg.Upgrades } & UpgradesMsg)
+  | ({ type: typeof ServerMsg.Notice } & NoticeMsg);
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Welcome).u16(m.playerId).u16(m.mapSize).u8(m.tickRate).finish();
@@ -155,7 +178,9 @@ export function encodeSnapshot(
       .u8(p.weapon).u8(p.held).u8(p.flags);
   }
   w.u16(adds.length);
-  for (const s of adds) w.u16(s.id).u8(s.kind).u16(pos(s.x)).u16(pos(s.y)).u8(s.size);
+  for (const s of adds) {
+    w.u16(s.id).u8(s.kind).u16(pos(s.x)).u16(pos(s.y)).u8(s.size).u8(quantizeAngle(s.angle)).u16(s.ownerId);
+  }
   w.u16(removes.length);
   for (const id of removes) w.u16(id);
   return w.finish();
@@ -164,12 +189,14 @@ export function encodeSnapshot(
 export function encodeStats(w: BinaryWriter, m: StatsMsg): Uint8Array {
   w.reset().u8(ServerMsg.Stats).u16(Math.ceil(m.hp)).u16(m.maxHp)
     .u8(m.age).u32(m.xp).u32(m.maxXp).u16(m.kills);
-  for (let i = 0; i < MATERIAL_COUNT; i++) w.u32(m.materials[i] ?? 0);
+  for (let i = 0; i < MATERIAL_COUNT; i++) w.u32(Math.floor(m.materials[i] ?? 0));
+  w.u8(m.items.length);
+  for (const id of m.items) w.u8(id);
   return w.finish();
 }
 
-export function encodeResourceHit(w: BinaryWriter, m: ResourceHitMsg): Uint8Array {
-  return w.reset().u8(ServerMsg.ResourceHit).u16(m.id).u8(quantizeAngle(m.angle)).u8(m.blocked ? 1 : 0).finish();
+export function encodeStaticHit(w: BinaryWriter, m: StaticHitMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.StaticHit).u16(m.id).u8(quantizeAngle(m.angle)).u8(m.blocked ? 1 : 0).finish();
 }
 
 export function encodeDamageText(w: BinaryWriter, m: DamageTextMsg): Uint8Array {
@@ -184,6 +211,16 @@ export function encodeLeaderboard(w: BinaryWriter, entries: readonly Leaderboard
   w.reset().u8(ServerMsg.Leaderboard).u8(entries.length);
   for (const e of entries) w.u16(e.id).string(e.name).u32(e.score);
   return w.finish();
+}
+
+export function encodeUpgrades(w: BinaryWriter, m: UpgradesMsg): Uint8Array {
+  w.reset().u8(ServerMsg.Upgrades).u8(m.points).u8(m.options.length);
+  for (const id of m.options) w.u8(id);
+  return w.finish();
+}
+
+export function encodeNotice(w: BinaryWriter, m: NoticeMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.Notice).string(m.text).finish();
 }
 
 export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessage {
@@ -204,7 +241,12 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
         });
       }
       const staticAdds: StaticState[] = [];
-      for (let n = r.u16(); n > 0; n--) staticAdds.push({ id: r.u16(), kind: r.u8(), x: r.u16(), y: r.u16(), size: r.u8() });
+      for (let n = r.u16(); n > 0; n--) {
+        staticAdds.push({
+          id: r.u16(), kind: r.u8(), x: r.u16(), y: r.u16(), size: r.u8(),
+          angle: dequantizeAngle(r.u8()), ownerId: r.u16(),
+        });
+      }
       const staticRemoves: number[] = [];
       for (let n = r.u16(); n > 0; n--) staticRemoves.push(r.u16());
       return { type, tick, playerInfos, players, staticAdds, staticRemoves };
@@ -213,9 +255,11 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       const hp = r.u16(), maxHp = r.u16(), age = r.u8(), xp = r.u32(), maxXp = r.u32(), kills = r.u16();
       const materials: number[] = [];
       for (let i = 0; i < MATERIAL_COUNT; i++) materials.push(r.u32());
-      return { type, hp, maxHp, age, xp, maxXp, kills, materials };
+      const items: number[] = [];
+      for (let n = r.u8(); n > 0; n--) items.push(r.u8());
+      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items };
     }
-    case ServerMsg.ResourceHit:
+    case ServerMsg.StaticHit:
       return { type, id: r.u16(), angle: dequantizeAngle(r.u8()), blocked: r.u8() === 1 };
     case ServerMsg.DamageText:
       return { type, x: r.u16(), y: r.u16(), amount: r.i16() };
@@ -226,6 +270,14 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u8(); n > 0; n--) entries.push({ id: r.u16(), name: r.string(), score: r.u32() });
       return { type, entries };
     }
+    case ServerMsg.Upgrades: {
+      const points = r.u8();
+      const options: number[] = [];
+      for (let n = r.u8(); n > 0; n--) options.push(r.u8());
+      return { type, points, options };
+    }
+    case ServerMsg.Notice:
+      return { type, text: r.string() };
     default:
       throw new RangeError(`unknown server message ${type}`);
   }

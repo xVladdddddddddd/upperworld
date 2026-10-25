@@ -3,21 +3,11 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, HeldItem, Material, Move, PLAYER_RADIUS, RESOURCES, ResourceKind, ServerMsg, TICK_RATE,
-  decodeServerMessage, type ServerMessage,
+  Button, HELD_WEAPON, ItemId, Material, Move, PLAYER_RADIUS, RESOURCES, ResourceKind, ServerMsg, TICK_RATE,
 } from "@upperworld/shared";
-import { Connection } from "../src/connection.ts";
 import type { Resource } from "../src/entities.ts";
 import { World } from "../src/world.ts";
-
-function connect(world: World, name = "tester") {
-  const received: ServerMessage[] = [];
-  const conn = new Connection((d) => received.push(decodeServerMessage(d)), () => {});
-  world.addConnection(conn);
-  conn.pendingJoin = { name, skin: 0 };
-  world.tick();
-  return { conn, received, player: conn.player! };
-}
+import { connect } from "./helpers.ts";
 
 /** Puts a player right next to a resource, facing it. */
 function standNextTo(p: { x: number; y: number }, r: Resource): number {
@@ -72,7 +62,7 @@ describe("World", () => {
     conn.input = { move: 0, aim: standNextTo(player, ore), buttons: Button.Attack };
     for (let i = 0; i < 10; i++) world.tick();
     expect(player.materials[Material.Iron]).toBe(0);
-    expect(received.some((m) => m.type === ServerMsg.ResourceHit && m.id === ore.id && m.blocked)).toBe(true);
+    expect(received.some((m) => m.type === ServerMsg.StaticHit && m.id === ore.id && m.blocked)).toBe(true);
   });
 
   it("pushes players out of rocks", () => {
@@ -90,12 +80,12 @@ describe("World", () => {
     const { conn, player } = connect(world);
     player.hp = 50;
     player.materials[Material.Food] = 15;
-    conn.pendingSelect = HeldItem.Apple;
+    conn.pendingSelect = ItemId.Apple;
     conn.input = { move: 0, aim: 0, buttons: Button.Attack };
     world.tick();
     expect(player.hp).toBe(70);
     expect(player.materials[Material.Food]).toBe(5);
-    expect(player.held).toBe(HeldItem.Weapon);
+    expect(player.held).toBe(HELD_WEAPON);
   });
 
   it("lets players punch each other to death, then resets them", () => {
@@ -150,12 +140,12 @@ describe("auto attack (E)", () => {
     const tree = firstOf(world, ResourceKind.Tree);
     player.hp = 50;
     player.materials[Material.Food] = 100;
-    conn.pendingSelect = HeldItem.Apple;
+    conn.pendingSelect = ItemId.Apple;
     conn.input = { move: 0, aim: standNextTo(player, tree), buttons: Button.AutoAttack };
     for (let i = 0; i < TICK_RATE; i++) world.tick();
     expect(player.hp).toBe(50);
     expect(player.materials[Material.Food]).toBe(100);
     expect(player.materials[Material.Wood]).toBe(0);
-    expect(player.held).toBe(HeldItem.Apple);
+    expect(player.held).toBe(ItemId.Apple);
   });
 });

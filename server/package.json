@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:sandbox": "tsx watch src/index.ts --sandbox",
     "start": "tsx src/index.ts"
   },
   "dependencies": {

@@ -1,16 +1,19 @@
-// Draws one frame. Layers, bottom to top: ground, rocks, players, trees and
-// bushes, names and health bars, floating numbers.
+// Draws one frame. Layers, bottom to top: ground, pads and traps, rocks and
+// buildings, players, trees and windmill blades, names and health bars,
+// floating numbers.
 //
 // Camera: we scale so that a VIEW_WIDTH x VIEW_HEIGHT area of the world fills
 // the window (cropping the longer side, like moomoo), then translate so the
 // camera point is at the centre of the screen.
 
 import {
-  Biome, MAP_SIZE, RIVER_BOTTOM, RIVER_TOP, DESERT_START, SNOW_END, VIEW_HEIGHT, VIEW_WIDTH,
+  Biome, DESERT_START, ITEMS, MAP_SIZE, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
+  VIEW_HEIGHT, VIEW_WIDTH, isStructureKind,
 } from "@upperworld/shared";
 import type { GameState, RenderPlayer, StaticObject } from "../state.ts";
 import { GROUND_COLORS, OUT_OF_MAP } from "./colors.ts";
 import { drawNameAndHealth, drawPlayer } from "./player.ts";
+import { drawWindmillBlades, itemSprite } from "./items.ts";
 import { drawsAbovePlayers, resourceSprite } from "./sprites.ts";
 
 const GRID_SPACING = 120;
@@ -22,8 +25,11 @@ export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private scale = 1;
   private readonly players: RenderPlayer[] = [];
+  private readonly ground: StaticObject[] = [];
   private readonly below: StaticObject[] = [];
   private readonly above: StaticObject[] = [];
+  private readonly mills: StaticObject[] = [];
+  private myId: number | null = null;
   /** Where the camera looks; follows our player, or stays where we died. */
   cameraX = MAP_SIZE / 2;
   cameraY = MAP_SIZE / 2;
@@ -64,18 +70,26 @@ export class Renderer {
 
     this.drawGround(left, top, halfW * 2, halfH * 2);
 
-    // Split statics into the two layers, skipping anything off screen.
-    this.below.length = 0;
-    this.above.length = 0;
+    // Sort statics into layers, skipping anything off screen.
+    this.myId = state.myId;
+    this.ground.length = this.below.length = this.above.length = this.mills.length = 0;
     for (const s of state.statics.values()) {
       const r = s.size * 1.2;
       if (s.x + r < left || s.x - r > left + halfW * 2 || s.y + r < top || s.y - r > top + halfH * 2) continue;
-      (drawsAbovePlayers(s.kind) ? this.above : this.below).push(s);
+      if (isStructureKind(s.kind)) {
+        const def = ITEMS[s.kind - STRUCTURE_KIND_BASE];
+        (def.colliderScale === 0 ? this.ground : this.below).push(s);
+        if (def.pps) this.mills.push(s);
+      } else {
+        (drawsAbovePlayers(s.kind) ? this.above : this.below).push(s);
+      }
     }
     const now = performance.now();
+    for (const s of this.ground) this.drawStatic(s, now);
     for (const s of this.below) this.drawStatic(s, now);
     for (const p of players) drawPlayer(ctx, p, renderTime);
     for (const s of this.above) this.drawStatic(s, now);
+    for (const s of this.mills) this.drawBlades(s, now);
     for (const p of players) drawNameAndHealth(ctx, p, p.id === state.myId);
     this.drawTexts(state, now);
   }
@@ -114,19 +128,42 @@ export class Renderer {
     ctx.stroke();
   }
 
-  private drawStatic(s: StaticObject, now: number): void {
-    const sprite = resourceSprite(s.kind, s.size);
-    // A hit nudges the node away from the hitter and springs back.
+  /** A hit nudges a static thing away from the hitter and it springs back. */
+  private wiggle(s: StaticObject, now: number): number {
     const t = (now - s.wiggleStart) / WIGGLE_MS;
-    const off = t >= 0 && t < 1 ? Math.sin(t * Math.PI) * WIGGLE_DIST : 0;
-    const half = s.size * 1.1;
-    this.ctx.drawImage(
-      sprite,
-      s.x - half + Math.cos(s.wiggleAngle) * off,
-      s.y - half + Math.sin(s.wiggleAngle) * off,
-      half * 2,
-      half * 2,
-    );
+    return t >= 0 && t < 1 ? Math.sin(t * Math.PI) * WIGGLE_DIST : 0;
+  }
+
+  private drawStatic(s: StaticObject, now: number): void {
+    const { ctx } = this;
+    const off = this.wiggle(s, now);
+    const x = s.x + Math.cos(s.wiggleAngle) * off;
+    const y = s.y + Math.sin(s.wiggleAngle) * off;
+    if (!isStructureKind(s.kind)) {
+      const half = s.size * 1.1;
+      ctx.drawImage(resourceSprite(s.kind, s.size), x - half, y - half, half * 2, half * 2);
+      return;
+    }
+    const item = s.kind - STRUCTURE_KIND_BASE;
+    const def = ITEMS[item];
+    const half = s.size * 1.15;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(def.spin && !def.pps ? (now / 1000) * def.spin : s.angle);
+    // Your own pit traps show faintly; enemies never receive them until they spring.
+    if (def.trap) ctx.globalAlpha = s.ownerId === this.myId ? 0.6 : 1;
+    ctx.drawImage(itemSprite(item, s.size), -half, -half, half * 2, half * 2);
+    ctx.restore();
+  }
+
+  private drawBlades(s: StaticObject, now: number): void {
+    const def = ITEMS[s.kind - STRUCTURE_KIND_BASE];
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate((now / 1000) * (def.spin ?? 1) + s.id);
+    drawWindmillBlades(ctx, s.size);
+    ctx.restore();
   }
 
   private drawTexts(state: GameState, now: number): void {

@@ -6,16 +6,20 @@
 // the past, blending between the two snapshots around that moment.
 
 import {
-  DT_MS, INTERP_DELAY_MS, MATERIAL_COUNT, PLAYER_MAX_HP, BASE_MAX_XP, PlayerFlag, lerp, lerpAngle,
-  type LeaderboardEntry, type PlayerState, type SnapshotMsg, type StatsMsg,
+  BASE_MAX_XP, DT_MS, HELD_WEAPON, INTERP_DELAY_MS, MATERIAL_COUNT, PLAYER_MAX_HP, PlayerFlag,
+  STARTING_ITEMS, lerp, lerpAngle,
+  type LeaderboardEntry, type PlayerState, type SnapshotMsg, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
 
 export interface StaticObject {
   id: number;
+  /** Resource kind, or STRUCTURE_KIND_BASE + ItemId for a building. */
   kind: number;
   x: number;
   y: number;
   size: number;
+  angle: number;
+  ownerId: number;
   /** Wiggle when hit: direction and the time it started (performance.now()). */
   wiggleAngle: number;
   wiggleStart: number;
@@ -65,10 +69,12 @@ export class GameState {
   stats: StatsMsg = {
     hp: PLAYER_MAX_HP, maxHp: PLAYER_MAX_HP, age: 1, xp: 0, maxXp: BASE_MAX_XP, kills: 0,
     materials: new Array<number>(MATERIAL_COUNT).fill(0),
+    items: [...STARTING_ITEMS],
   };
+  upgrades: UpgradesMsg = { points: 0, options: [] };
   leaderboard: LeaderboardEntry[] = [];
-  /** Which hotbar slot the local player holds; mirrors the server's held item. */
-  held = 0;
+  /** The ItemId the local player holds (or HELD_WEAPON); mirrors the server. */
+  held: number = HELD_WEAPON;
 
   /**
    * performance.now() minus server time. Estimated from the earliest-arriving
