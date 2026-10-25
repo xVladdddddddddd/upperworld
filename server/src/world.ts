@@ -16,6 +16,7 @@ import {
   MAX_SEGMENT_GAP, SEGMENT_BUILD_REACH, SegmentKind, closestOnSegment, encodeRoomAdd, encodeRoomRemove,
   segmentDistance, settlementUnlocked, type ItemDef,
   ChestAction, EMPTY_SLOT, MATERIAL_COUNT, encodeChestView, type ChestMsg,
+  HATS, HatAction, HatId, encodeHats, type HatMsg,
   MAX_CHAT_LENGTH, TribeAction, encodeAllies, encodeChatLine, encodeTribeRequest, encodeTribes, type TribeMsg,
 } from "@upperworld/shared";
 import { Tribes } from "./tribes.ts";
@@ -37,6 +38,8 @@ const VIEW_MARGIN = 200;
 const MAX_AGE = 100;
 /** Sandbox players start here, so settlement pieces (age 6 to 13) are ready to try. */
 const SANDBOX_START_AGE = 13;
+/** Sandbox gold, enough to try every hat in the shop. */
+const SANDBOX_GOLD = 200000;
 /** Collision passes per tick; a few passes settle crowds without jitter. */
 const COLLISION_PASSES = 2;
 /** Static ids are u16 on the wire. Resources take the low ids, buildings the rest. */
@@ -219,11 +222,7 @@ export class World {
     t.vx += Math.cos(ang) * 250;
     t.vy += Math.sin(ang) * 250;
     this.damage(t, def.damage, `a ${def.name.toLowerCase()}`, null);
-    if (def.poisonDps) {
-      t.poisonDps = def.poisonDps;
-      t.poisonTicks = (def.poisonSeconds ?? 0) * TICK_RATE;
-      t.poisonBy = `a ${def.name.toLowerCase()}`;
-    }
+    if (def.poisonDps) this.poison(t, def.poisonDps, def.poisonSeconds ?? 0, `a ${def.name.toLowerCase()}`);
   }
 
   /** F: take the nearest friendly animal on a lead, or let go of the one you have. */
@@ -407,6 +406,35 @@ export class World {
     return this.tribes.allied(a, b);
   }
 
+  // ------------------------------------------------------------------ hat shop
+
+  /** Buy a hat with gold, or put one on (HatId.None takes it off). */
+  private hatAction(conn: Connection, m: HatMsg): void {
+    const def = HATS[m.hat];
+    if (!def) return;
+    const p = conn.player;
+    if (m.action === HatAction.Buy) {
+      if (conn.hats.has(m.hat) || !p) return;
+      if (p.materials[Material.Gold] < def.price) return this.notice(p, `${def.name} costs ${def.price} gold`);
+      p.materials[Material.Gold] -= def.price;
+      p.statsDirty = true;
+      conn.hats.add(m.hat);
+    } else if (m.action === HatAction.Equip) {
+      if (m.hat !== HatId.None && !conn.hats.has(m.hat)) return;
+      conn.hat = m.hat;
+      if (p) {
+        p.hat = m.hat;
+        // A different hat can change your reload, so start from a clean one.
+        p.statsDirty = true;
+      }
+    } else return;
+    this.sendHats(conn);
+  }
+
+  private sendHats(conn: Connection): void {
+    conn.send(encodeHats(this.writer, { equipped: conn.hat, owned: [...conn.hats].sort((a, b) => a - b) }));
+  }
+
   // ------------------------------------------------------------------ tribes and chat
 
   private tribeAction(conn: Connection, m: TribeMsg): void {
@@ -519,6 +547,8 @@ export class World {
       }
       for (const m of conn.pendingTribe) this.tribeAction(conn, m);
       conn.pendingTribe.length = 0;
+      for (const m of conn.pendingHat) this.hatAction(conn, m);
+      conn.pendingHat.length = 0;
       const p = conn.player;
       if (!p) {
         conn.pendingSelect = conn.pendingUpgrade = conn.pendingSegment = conn.pendingChat = null;
@@ -576,6 +606,7 @@ export class World {
     const p = new Player(conn.id, name, skin);
     if (this.sandbox) {
       for (const m of [Material.Wood, Material.Food, Material.Stone, Material.Iron, Material.Coal]) p.materials[m] = 5000;
+      p.materials[Material.Gold] = SANDBOX_GOLD;
       while (p.age < SANDBOX_START_AGE) this.addXp(p, (p.maxXp - p.xp) / 10);
     }
     const pad = [...(this.owned.get(conn.id) ?? [])].find((s) => s.def.spawnPoint);
@@ -587,8 +618,10 @@ export class World {
     }
     this.players.set(p.id, p);
     conn.player = p;
+    p.hat = conn.hat; // hats outlive deaths, as in moomoo
     this.tribes.rename(p.id, p.name);
     conn.send(encodeWelcome(this.writer, { playerId: p.id, mapSize: MAP_SIZE, tickRate: TICK_RATE }));
+    this.sendHats(conn);
   }
 
   /** A random spot with nothing solid on it; spawns stay in the grassland, as in moomoo. */
@@ -638,9 +671,10 @@ export class World {
       }
 
       const biome = biomeAt(p.y);
-      let speed = PLAYER_SPEED * CLASSES[p.cls].speedMult;
-      if (biome === Biome.Snow && !this.settlements.isWarm(p)) speed *= SNOW_SPEED_MULT;
-      if (biome === Biome.River) speed *= RIVER_SPEED_MULT;
+      const hat = HATS[p.hat];
+      let speed = PLAYER_SPEED * CLASSES[p.cls].speedMult * (hat.speedMult ?? 1);
+      if (biome === Biome.Snow && !hat.coldImmune && !this.settlements.isWarm(p)) speed *= SNOW_SPEED_MULT;
+      if (biome === Biome.River && !hat.waterImmune) speed *= RIVER_SPEED_MULT;
 
       // Ease toward the target velocity instead of snapping to it; this gives
       // moomoo's slight slide when you let go of a key.
@@ -741,11 +775,7 @@ export class World {
     const owner = this.players.get(st.ownerId) ?? null;
     const ownerName = owner?.name ?? "a spike";
     this.damage(p, st.def.damage, ownerName, owner);
-    if (st.def.poisonDps) {
-      p.poisonDps = st.def.poisonDps;
-      p.poisonTicks = (st.def.poisonSeconds ?? 0) * TICK_RATE;
-      p.poisonBy = ownerName;
-    }
+    if (st.def.poisonDps) this.poison(p, st.def.poisonDps, st.def.poisonSeconds ?? 0, ownerName);
   }
 
   /** Once a trap has caught something, everyone can see it. */
@@ -824,18 +854,22 @@ export class World {
   private shoot(p: Player): void {
     const w = WEAPONS[p.secondary];
     const proj = w.projectile!;
-    if (!w.cost.every((c) => p.materials[c.material] >= c.amount)) {
+    const hat = HATS[p.hat];
+    // Musketeer Hat: ammo costs less (rounded up, so it never becomes free).
+    const cost = (amount: number) => Math.ceil(amount * (hat.ammoCostMult ?? 1));
+    if (!w.cost.every((c) => p.materials[c.material] >= cost(c.amount))) {
       // Only complain about a real click, not every tick of auto attack.
       if (p.attacking) this.notice(p, `Not enough ${w.cost.map((c) => MATERIAL_NAMES[c.material].toLowerCase()).join(" or ")}`);
       p.reloadSecondary = reloadTicks(p, p.secondary, DT_MS);
       return;
     }
-    for (const c of w.cost) p.materials[c.material] -= c.amount;
+    for (const c of w.cost) p.materials[c.material] -= cost(c.amount);
     p.statsDirty = true;
     p.reloadSecondary = reloadTicks(p, p.secondary, DT_MS);
     p.flags |= PlayerFlag.Swing;
 
-    const range = w.range * CLASSES[p.cls].rangeMult;
+    const arrowMult = hat.arrowMult ?? 1;
+    const range = w.range * CLASSES[p.cls].rangeMult * arrowMult;
     // Standing on a platform this tick or last lets arrows clear walls.
     const high = this.tickNo - p.platformTick <= 1;
     for (let i = 0; i < proj.count; i++) {
@@ -843,7 +877,7 @@ export class World {
       this.spawnProjectile(new Projectile(
         this.nextProjId(), proj.kind,
         p.x + Math.cos(angle) * PLAYER_RADIUS, p.y + Math.sin(angle) * PLAYER_RADIUS,
-        angle, proj.speed, range, w.damage * SKINS[p.skins[p.secondary]].damageMult, p.id, p.name, high,
+        angle, proj.speed * arrowMult, range, w.damage * SKINS[p.skins[p.secondary]].damageMult, p.id, p.name, high,
         proj.poisonDps ?? 0, proj.poisonSeconds ?? 0,
       ), NO_STATIC);
     }
@@ -863,7 +897,7 @@ export class World {
       let best = t.range * t.range;
       for (const id of this.nearby) {
         const q = this.players.get(id);
-        if (!q || q.hp <= 0 || this.isAlly(s.ownerId, q)) continue;
+        if (!q || q.hp <= 0 || this.isAlly(s.ownerId, q) || HATS[q.hat].turretImmune) continue;
         const d2 = (q.x - s.x) ** 2 + (q.y - s.y) ** 2;
         if (d2 < best) {
           best = d2;
@@ -1003,11 +1037,7 @@ export class World {
     pr.traveled += step * bestT;
     if (hitPlayer) {
       this.damage(hitPlayer, pr.damage, pr.ownerName, this.players.get(pr.ownerId) ?? null);
-      if (pr.poisonDps > 0) {
-        hitPlayer.poisonDps = pr.poisonDps;
-        hitPlayer.poisonTicks = pr.poisonSeconds * TICK_RATE;
-        hitPlayer.poisonBy = pr.ownerName;
-      }
+      if (pr.poisonDps > 0) this.poison(hitPlayer, pr.poisonDps, pr.poisonSeconds, pr.ownerName);
     } else if (hitAnimal) {
       const owner = this.players.get(pr.ownerId) ?? null;
       this.damageAnimal(hitAnimal, pr.damage, owner, pr.x - Math.cos(pr.angle) * 100, pr.y - Math.sin(pr.angle) * 100);
@@ -1288,6 +1318,7 @@ export class World {
     const w = WEAPONS[p.primary];
     const skin = SKINS[p.skins[p.primary]];
     const dmg = w.damage * skin.damageMult;
+    const hat = HATS[p.hat];
     p.reloadPrimary = reloadTicks(p, p.primary, DT_MS);
     p.flags |= PlayerFlag.Swing;
     const reach = PLAYER_RADIUS + w.range;
@@ -1324,7 +1355,7 @@ export class World {
           blocked = w.gather === 0;
           if (!blocked) this.gather(p, st.def.gathers, w.gather, 4);
         } else if (st.breakable) {
-          st.hp -= dmg;
+          st.hp -= dmg * (hat.buildingDamageMult ?? 1);
           st.lastHitBy = p.id;
           if (st.hp <= 0) this.broken.push(st);
         }
@@ -1346,13 +1377,15 @@ export class World {
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       q.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
       q.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
-      this.damage(q, dmg, p.name, p);
-      if (skin.bleedDps > 0 && q.hp > 0) {
-        // Moomoo's ruby weapons make the target bleed; it reuses the poison timer.
-        q.poisonDps = skin.bleedDps;
-        q.poisonTicks = skin.bleedSeconds * TICK_RATE;
-        q.poisonBy = p.name;
-      }
+      const hit = dmg * (hat.meleeDamageMult ?? 1);
+      const dealt = this.damage(q, hit, p.name, p);
+      // Moomoo's ruby weapons make the target bleed; it reuses the poison timer.
+      if (skin.bleedDps > 0 && q.hp > 0) this.poison(q, skin.bleedDps, skin.bleedSeconds, p.name);
+      if (hat.poison && q.hp > 0) this.poison(q, hat.poison.dps, hat.poison.seconds, p.name);
+      if (hat.lifesteal) this.heal(p, dealt * hat.lifesteal);
+      // Spike Gear: part of the hit comes back at you.
+      const thorns = HATS[q.hat].reflect;
+      if (thorns && p.hp > 0) this.damage(p, dealt * thorns, q.name, q);
     }
 
     this.nearby.length = 0;
@@ -1367,18 +1400,21 @@ export class World {
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       a.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
       a.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
-      this.damageAnimal(a, dmg, p, p.x, p.y);
+      this.damageAnimal(a, dmg * (hat.meleeDamageMult ?? 1), p, p.x, p.y);
     }
   }
 
   private gather(p: Player, material: number, amount: number, xpPerUnit: number): void {
+    amount += HATS[p.hat].extraGather ?? 0;
     p.materials[material] += amount;
     this.addXp(p, xpPerUnit * amount);
     p.statsDirty = true;
   }
 
-  private damage(target: Player, amount: number, sourceName: string, source: Player | null): void {
-    if (target.hp <= 0) return;
+  /** Returns the damage actually dealt, after the target's hat. */
+  private damage(target: Player, amount: number, sourceName: string, source: Player | null): number {
+    if (target.hp <= 0) return 0;
+    amount *= HATS[target.hat].damageTakenMult ?? 1;
     target.hp -= amount;
     target.lastHitBy = sourceName;
     // Taking damage snaps the rope, so you can't steal animals mid-fight.
@@ -1389,9 +1425,29 @@ export class World {
       this.deaths.push(target);
       if (source && source !== target) {
         source.kills++;
+        // Thief Gear takes a share of the victim's gold.
+        const steal = HATS[source.hat].stealGold;
+        if (steal) source.materials[Material.Gold] += Math.floor(target.materials[Material.Gold] * steal);
         source.statsDirty = true;
       }
     }
+    return amount;
+  }
+
+  /** Poison or bleeding, unless a hat makes you immune. */
+  private poison(t: Player, dps: number, seconds: number, by: string): void {
+    if (HATS[t.hat].poisonImmune) return;
+    t.poisonDps = dps;
+    t.poisonTicks = seconds * TICK_RATE;
+    t.poisonBy = by;
+  }
+
+  private heal(p: Player, amount: number): void {
+    const healed = Math.min(amount, p.maxHp - p.hp);
+    if (healed <= 0 || p.hp <= 0) return;
+    p.hp += healed;
+    p.statsDirty = true;
+    this.sendDamageText(p, -healed);
   }
 
   /** Floating numbers above an animal, for everyone looking at that spot. */
@@ -1461,6 +1517,22 @@ export class World {
         if (!owner) continue;
         owner.materials[Material.Gold] += s.def.pps!;
         owner.statsDirty = true;
+      }
+      // Hats that heal, drain or pay every second.
+      for (const p of this.players.values()) {
+        const hat = HATS[p.hat];
+        if (hat.goldPerSecond) {
+          p.materials[Material.Gold] += hat.goldPerSecond;
+          p.statsDirty = true;
+        }
+        if (hat.regen && hat.regen > 0) this.heal(p, hat.regen);
+        else if (hat.regen && p.hp > 1) {
+          // Bull Helmet's drain never kills you by itself.
+          const loss = Math.min(-hat.regen, p.hp - 1);
+          p.hp -= loss;
+          p.statsDirty = true;
+          this.sendDamageText(p, loss);
+        }
       }
     }
 

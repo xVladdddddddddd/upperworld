@@ -2,7 +2,7 @@
 // shared protocol code the server uses to encode them.
 
 import {
-  BinaryWriter, decodeServerMessage, encodeChat, encodeChest, encodeChooseUpgrade, encodeTribe, encodeInput, encodeJoin, encodeLead, encodePlaceSegment, encodeSelectItem,
+  BinaryWriter, decodeServerMessage, encodeChat, encodeChest, encodeHat, encodeChooseUpgrade, encodeTribe, encodeInput, encodeJoin, encodeLead, encodePlaceSegment, encodeSelectItem,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
 
@@ -11,7 +11,8 @@ export class Network {
   private readonly writer = new BinaryWriter(64);
 
   onOpen: () => void = () => {};
-  onClose: () => void = () => {};
+  /** `reason` is the server's close reason, e.g. "server full". */
+  onClose: (reason: string) => void = () => {};
   onMessage: (msg: ServerMessage) => void = () => {};
 
   connect(): void {
@@ -19,7 +20,7 @@ export class Network {
     const ws = new WebSocket(`${scheme}://${location.host}/ws`);
     ws.binaryType = "arraybuffer";
     ws.onopen = () => this.onOpen();
-    ws.onclose = () => this.onClose();
+    ws.onclose = (e) => this.onClose(e.reason);
     ws.onmessage = (e) => {
       try {
         this.onMessage(decodeServerMessage(e.data as ArrayBuffer));
@@ -56,6 +57,10 @@ export class Network {
 
   tribe(action: number, id: number, text: string): void {
     this.send(encodeTribe(this.writer, { action, id, text }));
+  }
+
+  hat(action: number, hat: number): void {
+    this.send(encodeHat(this.writer, { action, hat }));
   }
 
   chat(text: string): void {

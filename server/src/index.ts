@@ -13,6 +13,10 @@ import { startLoop } from "./loop.ts";
 import { World } from "./world.ts";
 
 const PORT = Number(process.env.PORT ?? 8081);
+/** Moomoo servers held about 40 to 50 players; more than this are turned away. */
+const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 50);
+/** How often to ping each socket; one that doesn't answer by the next ping is dropped. */
+const HEARTBEAT_MS = 30_000;
 const CLIENT_DIR = resolve(fileURLToPath(import.meta.url), "../../../client/dist");
 
 /** Anti-flood: more messages than this in one second gets the client kicked. */
@@ -30,7 +34,15 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
 };
 
+const startedAt = Date.now();
+
 const http = createServer((req, res) => {
+  // For uptime monitors and hosting health checks.
+  if (req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify({ ok: true, players: world.players.size, connections: world.connections.size, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
+    return;
+  }
   let file: string;
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -50,7 +62,10 @@ const http = createServer((req, res) => {
       .end(existsSync(CLIENT_DIR) ? "Not found" : "Client not built. Run `npm run build`, or use `npm run dev` during development.");
     return;
   }
-  res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+  // Vite puts a content hash in every asset's name, so those can be cached
+  // forever; index.html must be fetched fresh so a new build is picked up.
+  const cache = file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache";
+  res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream", "cache-control": cache });
   createReadStream(file).pipe(res);
 });
 
@@ -59,8 +74,17 @@ const sandbox = process.argv.includes("--sandbox");
 const world = new World({ sandbox });
 const wss = new WebSocketServer({ server: http, path: "/ws", maxPayload: 1024 });
 
+/** Sockets that answered the last ping; see the heartbeat below. */
+const alive = new WeakSet<WebSocket>();
+
 wss.on("connection", (ws: WebSocket) => {
+  if (world.connections.size >= MAX_PLAYERS) {
+    ws.close(1013, "server full");
+    return;
+  }
   ws.binaryType = "nodebuffer";
+  alive.add(ws);
+  ws.on("pong", () => alive.add(ws));
   const conn = new Connection(
     (data) => {
       if (ws.readyState !== ws.OPEN) return;
@@ -120,6 +144,9 @@ wss.on("connection", (ws: WebSocket) => {
         case ClientMsg.Chat:
           conn.pendingChat = msg.text;
           break;
+        case ClientMsg.Hat:
+          if (conn.pendingHat.length < 4) conn.pendingHat.push({ action: msg.action, hat: msg.hat });
+          break;
       }
     } catch {
       conn.kick("malformed message");
@@ -129,7 +156,30 @@ wss.on("connection", (ws: WebSocket) => {
   ws.on("close", () => world.removeConnection(conn));
 });
 
+// A phone that loses signal never says goodbye; ping everyone now and then
+// and drop whoever didn't answer the last one, so their player leaves.
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.has(ws)) {
+      ws.terminate();
+      continue;
+    }
+    alive.delete(ws);
+    ws.ping();
+  }
+}, HEARTBEAT_MS);
+
 startLoop(() => world.tick());
 http.listen(PORT, () => {
   console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources${sandbox ? ", sandbox mode" : ""})`);
 });
+
+// Hosts stop a server with SIGTERM: close sockets cleanly, then exit.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    clearInterval(heartbeat);
+    for (const ws of wss.clients) ws.close(1001, "server restarting");
+    http.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  });
+}

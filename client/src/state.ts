@@ -39,6 +39,7 @@ export interface RenderPlayer {
   held: number;
   cls: number;
   weaponSkin: number;
+  hat: number;
   name: string;
   skin: number;
   /** Server time (ms) of this player's most recent swing, and which hand. */
@@ -242,6 +243,7 @@ export class GameState {
         held: pb.held,
         cls: pb.cls,
         weaponSkin: pb.weaponSkin,
+        hat: pb.hat,
         name: info?.name ?? "",
         skin: info?.skin ?? 0,
         swingTime: swing?.time ?? -1e9,

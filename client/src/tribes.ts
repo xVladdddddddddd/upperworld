@@ -24,6 +24,8 @@ export class TribePanel {
   private draft = "";
 
   onAction: (action: number, id: number, text: string) => void = () => {};
+  /** Called when the window opens, so other windows in the same spot can close. */
+  onOpen: () => void = () => {};
 
   constructor() {
     this.button.onclick = () => this.toggle();
@@ -31,6 +33,7 @@ export class TribePanel {
 
   toggle(open = !this.open): void {
     this.open = open;
+    if (open) this.onOpen();
     this.render();
   }
 

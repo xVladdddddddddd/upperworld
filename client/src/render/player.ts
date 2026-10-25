@@ -7,6 +7,7 @@ import { HELD_SECONDARY, HELD_WEAPON, ITEMS, PLAYER_RADIUS, SKIN_COLORS, WEAPONS
 import type { RenderPlayer } from "../state.ts";
 import { PLAYER_OUTLINE } from "./colors.ts";
 import { drawItem, drawWindmillBlades } from "./items.ts";
+import { drawHat } from "./hats.ts";
 import { drawHelmet, drawWeapon, isBow } from "./weapons.ts";
 
 const HAND_RADIUS = 15;
@@ -97,7 +98,9 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
     circle(ctx, hx, -hy, HAND_RADIUS, skin, 5.5);
   }
   circle(ctx, 0, 0, PLAYER_RADIUS, skin, 5.5);
-  drawHelmet(ctx, p.cls, PLAYER_RADIUS);
+  // A stat hat draws over the class helmet, so everyone can see who wears one (design doc).
+  if (p.hat) drawHat(ctx, p.hat, PLAYER_RADIUS);
+  else drawHelmet(ctx, p.cls, PLAYER_RADIUS);
   ctx.restore();
 }
 
