@@ -67,6 +67,11 @@ export class Settlements {
     this.dirty = true;
   }
 
+  /** Sides changed (someone joined or left a tribe): recheck which furniture works. */
+  refresh(): void {
+    this.dirty = true;
+  }
+
   /** The segments joined to this node (a post or wall). */
   segmentsOf(nodeId: number): readonly Structure[] {
     return [...(this.segmentsAt.get(nodeId) ?? [])];

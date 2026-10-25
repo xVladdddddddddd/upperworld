@@ -7,6 +7,7 @@ import {
   DT_MS, ITEMS, ItemGroup, NO_STATIC, RESOURCES, ServerMsg, isStructureKind,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
+import { ChatBox } from "./chat.ts";
 import { ChestPanel } from "./chest.ts";
 import { Hud } from "./hud.ts";
 import { Input } from "./input.ts";
@@ -14,6 +15,7 @@ import { Network } from "./net.ts";
 import { Renderer } from "./render/renderer.ts";
 import { segmentPicker } from "./render/settlement.ts";
 import { GameState, makeRoom } from "./state.ts";
+import { TribePanel } from "./tribes.ts";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const state = new GameState();
@@ -22,6 +24,10 @@ const input = new Input(canvas);
 const hud = new Hud();
 const renderer = new Renderer(canvas);
 const chest = new ChestPanel();
+const tribes = new TribePanel();
+const chatBox = new ChatBox();
+/** How long a chat bubble stays up, as in moomoo. */
+const CHAT_MS = 3000;
 
 hud.onPlay = (name, skin) => net.join(name, skin);
 hud.onSelect = (item) => net.selectItem(item);
@@ -55,8 +61,15 @@ input.onAutoAttackChange = (on) => hud.setAutoAttack(on);
 input.onLockAimChange = (on) => hud.setLockAim(on);
 // F at your chest opens it; F again (or Escape) closes it.
 input.onLead = () => (chest.isOpen ? chest.close() : net.lead());
-input.onEscape = () => chest.close();
+input.onEscape = () => {
+  chest.close();
+  tribes.toggle(false);
+};
 chest.onAction = (action, index, amount) => net.chest(action, index, amount);
+tribes.onAction = (action, id, text) => net.tribe(action, id, text);
+input.onTribe = () => tribes.toggle();
+input.onChat = () => chatBox.open();
+chatBox.onSend = (text) => net.chat(text);
 
 net.onOpen = () => hud.setConnected(true);
 net.onClose = () => {
@@ -76,6 +89,8 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Welcome:
       state.myId = msg.playerId;
       state.alive = true;
+      state.setTribes(state.tribes); // now we know which one is ours
+      tribes.setTribes(state.tribes, state.myId);
       input.enabled = true;
       hud.showGame();
       break;
@@ -123,6 +138,19 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Chest:
       chest.show(msg);
       break;
+    case ServerMsg.Tribes:
+      state.setTribes(msg.tribes);
+      tribes.setTribes(msg.tribes, state.myId);
+      break;
+    case ServerMsg.TribeRequest:
+      tribes.showRequest(msg.id, msg.name);
+      break;
+    case ServerMsg.Chat:
+      state.chat.set(msg.id, { text: msg.text, until: performance.now() + CHAT_MS });
+      break;
+    case ServerMsg.Allies:
+      state.allies = msg.points;
+      break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);
       break;
@@ -160,7 +188,7 @@ function frame(): void {
   if (ITEMS[state.held]?.segment === undefined) segmentPicker.first = null;
   [renderer.mouseX, renderer.mouseY] = renderer.screenToWorld(input.mouseX, input.mouseY);
   renderer.draw(state);
-  hud.drawMinimap(state.alive ? renderer.cameraX : null, state.alive ? renderer.cameraY : null);
+  hud.drawMinimap(state.alive ? renderer.cameraX : null, state.alive ? renderer.cameraY : null, state.allies);
   requestAnimationFrame(frame);
 }
 
@@ -170,4 +198,4 @@ requestAnimationFrame(frame);
 
 // In development, expose the state for poking at in the browser console
 // (try `__game.state.statics.size`). Vite strips this from production builds.
-if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net, chest };
+if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net, chest, tribes };

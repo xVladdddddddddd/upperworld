@@ -32,6 +32,10 @@ export class Input {
   /** F: lead an animal, or let it go. */
   onLead: () => void = () => {};
   onEscape: () => void = () => {};
+  /** Enter: open the chat box. */
+  onChat: () => void = () => {};
+  /** T: the tribe window. */
+  onTribe: () => void = () => {};
   /** B: open or close the settlement bar. */
   onSettlement: () => void = () => {};
   /**
@@ -62,6 +66,14 @@ export class Input {
         this.onLockAimChange(this.lockAim);
       } else if (!e.repeat && e.code === "KeyF") {
         this.onLead();
+      } else if (!e.repeat && e.code === "Enter") {
+        // Let go of everything, or you keep walking while you type.
+        this.move = 0;
+        this.spaceDown = false;
+        this.onChat();
+        e.preventDefault();
+      } else if (!e.repeat && e.code === "KeyT") {
+        this.onTribe();
       } else if (!e.repeat && e.code === "Escape") {
         this.onEscape();
       } else if (!e.repeat && e.code === "KeyB") {

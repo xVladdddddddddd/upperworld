@@ -336,13 +336,20 @@ export class Hud {
     return c;
   }
 
-  drawMinimap(x: number | null, y: number | null): void {
+  /** You in white; tribemates (`allies`, flat [x, y, ...]) in green. */
+  drawMinimap(x: number | null, y: number | null, allies: readonly number[] = []): void {
     const ctx = this.minimap.getContext("2d")!;
     ctx.globalAlpha = 0.9;
     ctx.drawImage(this.minimapBg, 0, 0);
     ctx.globalAlpha = 1;
     if (x === null || y === null) return;
     const s = this.minimap.width / MAP_SIZE;
+    ctx.fillStyle = "#8ecc51";
+    for (let i = 0; i < allies.length; i += 2) {
+      ctx.beginPath();
+      ctx.arc(allies[i] * s, allies[i + 1] * s, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = "#fff";
     ctx.strokeStyle = "#3d3f42";
     ctx.lineWidth = 2;

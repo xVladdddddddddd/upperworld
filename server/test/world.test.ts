@@ -23,7 +23,7 @@ describe("World", () => {
     const world = new World({ animals: false });
     const { received, player } = connect(world, "Vlad");
     expect(player.name).toBe("Vlad");
-    expect(received[0]).toMatchObject({ type: ServerMsg.Welcome, playerId: player.id });
+    expect(received.find((m) => m.type === ServerMsg.Welcome)).toMatchObject({ type: ServerMsg.Welcome, playerId: player.id });
     expect(received.some((m) => m.type === ServerMsg.Snapshot)).toBe(true);
   });
 

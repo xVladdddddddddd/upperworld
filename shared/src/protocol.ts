@@ -6,7 +6,7 @@
 // u16 (the map is 14400 wide), angles are one byte, health is a percentage byte.
 
 import { BinaryReader, BinaryWriter } from "./binary.ts";
-import { MAX_NAME_LENGTH, MAP_SIZE } from "./constants.ts";
+import { MAX_CHAT_LENGTH, MAX_NAME_LENGTH, MAP_SIZE } from "./constants.ts";
 import { clamp, dequantizeAngle, quantizeAngle } from "./math.ts";
 import { MATERIAL_COUNT } from "./data/resources.ts";
 import { ANIMALS } from "./data/animals.ts";
@@ -22,7 +22,13 @@ export const ClientMsg = {
   Lead: 6,
   /** Store in, take from, or close the chest you have open (ChestAction). */
   Chest: 7,
+  /** Found, join, answer, leave or kick (TribeAction). */
+  Tribe: 8,
+  Chat: 9,
 } as const;
+
+/** What a ClientMsg.Tribe does. `id` is the player answered or kicked; `text` the tribe name. */
+export const TribeAction = { Create: 0, Join: 1, Accept: 2, Decline: 3, Leave: 4, Kick: 5 } as const;
 
 /** What a ClientMsg.Chest does. */
 export const ChestAction = { Close: 0, Store: 1, Take: 2 } as const;
@@ -51,6 +57,14 @@ export const ServerMsg = {
   RoomRemove: 13,
   /** The chest you have open and what is in it, sent on open and on every change. */
   Chest: 14,
+  /** Every tribe and its members, sent to everyone whenever any of them changes. */
+  Tribes: 15,
+  /** To a tribe's founder: someone asks to join. */
+  TribeRequest: 16,
+  /** A chat line, shown as a bubble over the speaker. */
+  Chat: 17,
+  /** Once a second, to each tribe member: where the others are, for the minimap. */
+  Allies: 18,
 } as const;
 
 /** Bits of Input.move. */
@@ -78,6 +92,7 @@ export interface ChooseUpgradeMsg { item: number }
 export interface PlaceSegmentMsg { item: number; a: number; b: number }
 /** Store: `index` is the Material and `amount` how much. Take: `index` is the slot. */
 export interface ChestMsg { action: number; index: number; amount: number }
+export interface TribeMsg { action: number; id: number; text: string }
 
 export type ClientMessage =
   | ({ type: typeof ClientMsg.Join } & JoinMsg)
@@ -86,7 +101,9 @@ export type ClientMessage =
   | ({ type: typeof ClientMsg.ChooseUpgrade } & ChooseUpgradeMsg)
   | { type: typeof ClientMsg.Lead }
   | ({ type: typeof ClientMsg.PlaceSegment } & PlaceSegmentMsg)
-  | ({ type: typeof ClientMsg.Chest } & ChestMsg);
+  | ({ type: typeof ClientMsg.Chest } & ChestMsg)
+  | ({ type: typeof ClientMsg.Tribe } & TribeMsg)
+  | { type: typeof ClientMsg.Chat; text: string };
 
 export function encodeJoin(w: BinaryWriter, m: JoinMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Join).string(m.name.slice(0, MAX_NAME_LENGTH)).u8(m.skin).finish();
@@ -112,6 +129,14 @@ export function encodeChest(w: BinaryWriter, m: ChestMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Chest).u8(m.action).u8(m.index).u16(m.amount).finish();
 }
 
+export function encodeTribe(w: BinaryWriter, m: TribeMsg): Uint8Array {
+  return w.reset().u8(ClientMsg.Tribe).u8(m.action).u16(m.id).string(m.text.slice(0, MAX_NAME_LENGTH)).finish();
+}
+
+export function encodeChat(w: BinaryWriter, text: string): Uint8Array {
+  return w.reset().u8(ClientMsg.Chat).string(text.slice(0, MAX_CHAT_LENGTH)).finish();
+}
+
 export function encodeChooseUpgrade(w: BinaryWriter, m: ChooseUpgradeMsg): Uint8Array {
   return w.reset().u8(ClientMsg.ChooseUpgrade).u8(m.item).finish();
 }
@@ -135,6 +160,10 @@ export function decodeClientMessage(data: Uint8Array): ClientMessage {
       return { type, item: r.u8(), a: r.u16(), b: r.u16() };
     case ClientMsg.Chest:
       return { type, action: r.u8(), index: r.u8(), amount: r.u16() };
+    case ClientMsg.Tribe:
+      return { type, action: r.u8(), id: r.u16(), text: r.string() };
+    case ClientMsg.Chat:
+      return { type, text: r.string() };
     default:
       throw new RangeError(`unknown client message ${type}`);
   }
@@ -237,6 +266,13 @@ export interface ChestViewMsg {
   id: number;
   slots: readonly ChestSlot[];
 }
+export interface TribeInfo {
+  name: string;
+  ownerId: number;
+  members: { id: number; name: string }[];
+}
+export interface TribeRequestMsg { id: number; name: string }
+export interface ChatMsg { id: number; text: string }
 
 export type ServerMessage =
   | ({ type: typeof ServerMsg.Welcome } & WelcomeMsg)
@@ -252,7 +288,11 @@ export type ServerMessage =
   | ({ type: typeof ServerMsg.ProjectileRemove } & ProjectileRemoveMsg)
   | ({ type: typeof ServerMsg.RoomAdd } & RoomAddMsg)
   | { type: typeof ServerMsg.RoomRemove; id: number }
-  | ({ type: typeof ServerMsg.Chest } & ChestViewMsg);
+  | ({ type: typeof ServerMsg.Chest } & ChestViewMsg)
+  | { type: typeof ServerMsg.Tribes; tribes: TribeInfo[] }
+  | ({ type: typeof ServerMsg.TribeRequest } & TribeRequestMsg)
+  | ({ type: typeof ServerMsg.Chat } & ChatMsg)
+  | { type: typeof ServerMsg.Allies; points: number[] };
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Welcome).u16(m.playerId).u16(m.mapSize).u8(m.tickRate).finish();
@@ -363,6 +403,30 @@ export function encodeChestView(w: BinaryWriter, m: ChestViewMsg): Uint8Array {
   return w.finish();
 }
 
+export function encodeTribes(w: BinaryWriter, tribes: readonly TribeInfo[]): Uint8Array {
+  w.reset().u8(ServerMsg.Tribes).u16(tribes.length);
+  for (const t of tribes) {
+    w.string(t.name).u16(t.ownerId).u8(t.members.length);
+    for (const m of t.members) w.u16(m.id).string(m.name);
+  }
+  return w.finish();
+}
+
+export function encodeTribeRequest(w: BinaryWriter, m: TribeRequestMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.TribeRequest).u16(m.id).string(m.name).finish();
+}
+
+export function encodeChatLine(w: BinaryWriter, m: ChatMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.Chat).u16(m.id).string(m.text).finish();
+}
+
+/** Tribe members' positions, flat [x0, y0, x1, y1, ...]. */
+export function encodeAllies(w: BinaryWriter, points: readonly number[]): Uint8Array {
+  w.reset().u8(ServerMsg.Allies).u8(points.length / 2);
+  for (const v of points) w.u16(pos(v));
+  return w.finish();
+}
+
 export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessage {
   const r = new BinaryReader(data);
   const type = r.u8();
@@ -450,6 +514,25 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       const slots: ChestSlot[] = [];
       for (let n = r.u8(); n > 0; n--) slots.push({ material: r.u8(), amount: r.u16() });
       return { type, id, slots };
+    }
+    case ServerMsg.Tribes: {
+      const tribes: TribeInfo[] = [];
+      for (let n = r.u16(); n > 0; n--) {
+        const name = r.string(), ownerId = r.u16();
+        const members: { id: number; name: string }[] = [];
+        for (let k = r.u8(); k > 0; k--) members.push({ id: r.u16(), name: r.string() });
+        tribes.push({ name, ownerId, members });
+      }
+      return { type, tribes };
+    }
+    case ServerMsg.TribeRequest:
+      return { type, id: r.u16(), name: r.string() };
+    case ServerMsg.Chat:
+      return { type, id: r.u16(), text: r.string() };
+    case ServerMsg.Allies: {
+      const points: number[] = [];
+      for (let n = r.u8() * 2; n > 0; n--) points.push(r.u16());
+      return { type, points };
     }
     default:
       throw new RangeError(`unknown server message ${type}`);

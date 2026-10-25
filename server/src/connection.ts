@@ -3,7 +3,7 @@
 // "inputs are queued, never applied directly" rule from the architecture plan,
 // and it means nothing changes the world halfway through a tick.
 
-import { MAP_SIZE, type ChestMsg, type InputMsg, type JoinMsg, type PlaceSegmentMsg } from "@upperworld/shared";
+import { MAP_SIZE, type ChestMsg, type TribeMsg, type InputMsg, type JoinMsg, type PlaceSegmentMsg } from "@upperworld/shared";
 import type { Player } from "./entities.ts";
 
 export class Connection {
@@ -21,6 +21,12 @@ export class Connection {
   pendingSegment: PlaceSegmentMsg | null = null;
   /** Chest clicks since the last tick, applied in order. */
   readonly pendingChest: ChestMsg[] = [];
+  /** Tribe actions since the last tick, applied in order. */
+  readonly pendingTribe: TribeMsg[] = [];
+  /** A chat line to say next tick. */
+  pendingChat: string | null = null;
+  /** Tick of the last chat line, for the rate limit. */
+  lastChatTick = -1e9;
 
   /** Where the camera is while no player is alive (start screen, after death). */
   viewX = MAP_SIZE / 2;

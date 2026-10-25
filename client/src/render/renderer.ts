@@ -127,7 +127,9 @@ export class Renderer {
     for (const p of players) {
       // Someone under a stranger's roof is hidden, name and all.
       const hidden = this.rooms.some((r) => r.ownerId !== state.myId && inRoom(r, p.x, p.y));
-      if (!hidden) drawNameAndHealth(ctx, p, p.id === state.myId);
+      const bubble = state.chat.get(p.id);
+      const chat = bubble && bubble.until > now ? bubble.text : undefined;
+      if (!hidden) drawNameAndHealth(ctx, p, state.isAlly(p.id), state.tribeOf.get(p.id)?.name, chat);
     }
     this.drawTexts(state, now);
   }

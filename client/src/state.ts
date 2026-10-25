@@ -9,7 +9,7 @@ import {
   BASE_MAX_XP, ClassId, DT_MS, GROUP_LIMITS, HELD_WEAPON, INTERP_DELAY_MS, MATERIAL_COUNT, NO_STATIC,
   NO_WEAPON, PLAYER_MAX_HP, PlayerFlag, STARTING_ITEMS, WeaponId, lerp, lerpAngle,
   type AnimalState, type LeaderboardEntry, type PlayerState, type ProjectileAddMsg, type SnapshotMsg, type StatsMsg,
-  type UpgradesMsg, pointInPolygon,
+  type UpgradesMsg, pointInPolygon, type TribeInfo,
 } from "@upperworld/shared";
 
 export interface StaticObject {
@@ -112,6 +112,13 @@ export class GameState {
   alive = false;
   /** Settlement rooms, all of them (the server sends every one). */
   readonly rooms = new Map<number, Room>();
+  /** Every tribe, and each player's tribe name for the "[tag] name" label. */
+  tribes: TribeInfo[] = [];
+  readonly tribeOf = new Map<number, TribeInfo>();
+  /** Chat bubbles by player id; each shows until `until` (performance.now()). */
+  readonly chat = new Map<number, { text: string; until: number }>();
+  /** Where your tribemates are, flat [x, y, ...], for the minimap. */
+  allies: number[] = [];
 
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
@@ -270,7 +277,23 @@ export class GameState {
   }
 
   /** Forget everything about the world, e.g. after the socket drops. */
+  setTribes(tribes: TribeInfo[]): void {
+    this.tribes = tribes;
+    this.tribeOf.clear();
+    for (const t of tribes) for (const m of t.members) this.tribeOf.set(m.id, t);
+    if (this.myId === null || !this.tribeOf.has(this.myId)) this.allies = [];
+  }
+
+  /** Same side as you: yourself, or a tribemate. */
+  isAlly(id: number): boolean {
+    if (id === this.myId) return true;
+    const t = this.myId === null ? undefined : this.tribeOf.get(this.myId);
+    return t !== undefined && this.tribeOf.get(id) === t;
+  }
+
   reset(): void {
+    this.chat.clear();
+    this.allies = [];
     this.snapshots.length = 0;
     this.statics.clear();
     this.projectiles.clear();

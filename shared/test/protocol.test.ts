@@ -3,7 +3,7 @@ import { BinaryWriter } from "../src/binary.ts";
 import { MATERIAL_COUNT } from "../src/data/resources.ts";
 import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
 import {
-  ChestAction, ClientMsg, EMPTY_SLOT, ServerMsg, encodeChest, encodeChestView, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
+  ChestAction, ClientMsg, TribeAction, encodeTribe, encodeChat, encodeTribes, encodeTribeRequest, encodeChatLine, encodeAllies, EMPTY_SLOT, ServerMsg, encodeChest, encodeChestView, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
   encodeChooseUpgrade, encodeInput, encodeLead, encodePlaceSegment, encodeRoomAdd, encodeRoomRemove, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, NO_STATIC, encodeStats, encodeUpgrades, encodeWelcome,
 } from "../src/protocol.ts";
@@ -35,6 +35,9 @@ describe("client messages", () => {
       .toEqual({ type: ClientMsg.PlaceSegment, item: 27, a: 4000, b: 65000 });
     expect(decodeClientMessage(encodeChest(w, { action: ChestAction.Store, index: 2, amount: 300 })))
       .toEqual({ type: ClientMsg.Chest, action: ChestAction.Store, index: 2, amount: 300 });
+    expect(decodeClientMessage(encodeTribe(w, { action: TribeAction.Kick, id: 77, text: "moo" })))
+      .toEqual({ type: ClientMsg.Tribe, action: TribeAction.Kick, id: 77, text: "moo" });
+    expect(decodeClientMessage(encodeChat(w, "x".repeat(50)))).toEqual({ type: ClientMsg.Chat, text: "x".repeat(30) });
   });
 
   it("rejects unknown and truncated messages", () => {
@@ -106,6 +109,14 @@ describe("server messages", () => {
     const room = { id: 9, ownerId: 3, roofed: true, points: [100, 200, 300, 200, 300, 400] };
     expect(decodeServerMessage(encodeRoomAdd(w, room))).toEqual({ type: ServerMsg.RoomAdd, ...room });
     expect(decodeServerMessage(encodeRoomRemove(w, 9))).toEqual({ type: ServerMsg.RoomRemove, id: 9 });
+  });
+
+  it("tribes, requests, chat and allies", () => {
+    const tribes = [{ name: "moo", ownerId: 3, members: [{ id: 3, name: "Vlad" }, { id: 9, name: "Ana" }] }, { name: "x", ownerId: 5, members: [{ id: 5, name: "Bo" }] }];
+    expect(decodeServerMessage(encodeTribes(w, tribes))).toEqual({ type: ServerMsg.Tribes, tribes });
+    expect(decodeServerMessage(encodeTribeRequest(w, { id: 9, name: "Ana" }))).toEqual({ type: ServerMsg.TribeRequest, id: 9, name: "Ana" });
+    expect(decodeServerMessage(encodeChatLine(w, { id: 9, text: "hi" }))).toEqual({ type: ServerMsg.Chat, id: 9, text: "hi" });
+    expect(decodeServerMessage(encodeAllies(w, [100, 200, 300, 400]))).toEqual({ type: ServerMsg.Allies, points: [100, 200, 300, 400] });
   });
 
   it("Chest view", () => {

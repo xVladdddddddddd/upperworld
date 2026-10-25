@@ -101,7 +101,13 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
   ctx.restore();
 }
 
-export function drawNameAndHealth(ctx: CanvasRenderingContext2D, p: RenderPlayer, isMe: boolean): void {
+/**
+ * Name (with "[tribe] " in front, as in moomoo), health bar, and a chat bubble
+ * above if they just said something. `ally` is you or a tribemate: green bar.
+ */
+export function drawNameAndHealth(
+  ctx: CanvasRenderingContext2D, p: RenderPlayer, ally: boolean, tribe: string | undefined, chat: string | undefined,
+): void {
   ctx.font = "26px 'Hammersmith One', sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -110,8 +116,22 @@ export function drawNameAndHealth(ctx: CanvasRenderingContext2D, p: RenderPlayer
   ctx.strokeStyle = "#3d3f42";
   ctx.fillStyle = "#fff";
   const ny = p.y - PLAYER_RADIUS - 30;
-  ctx.strokeText(p.name, p.x, ny);
-  ctx.fillText(p.name, p.x, ny);
+  const label = tribe ? `[${tribe}] ${p.name}` : p.name;
+  ctx.strokeText(label, p.x, ny);
+  ctx.fillText(label, p.x, ny);
+
+  if (chat) {
+    // Moomoo's chat: a dark rounded box above the name.
+    ctx.font = "22px 'Hammersmith One', sans-serif";
+    const w = ctx.measureText(chat).width + 20;
+    const cy = ny - 42;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+    ctx.beginPath();
+    ctx.roundRect(p.x - w / 2, cy - 17, w, 34, 8);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(chat, p.x, cy + 1);
+  }
 
   // Moomoo's bar: dark track, green for you, red for everyone else.
   const w = 100;
@@ -121,7 +141,7 @@ export function drawNameAndHealth(ctx: CanvasRenderingContext2D, p: RenderPlayer
   ctx.beginPath();
   ctx.roundRect(p.x - w / 2 - 4, by - 4, w + 8, h, 8);
   ctx.fill();
-  ctx.fillStyle = isMe ? "#8ecc51" : "#cc5151";
+  ctx.fillStyle = ally ? "#8ecc51" : "#cc5151";
   ctx.beginPath();
   ctx.roundRect(p.x - w / 2, by, Math.max(0, (w * p.hpPercent) / 100), h - 8, 4);
   ctx.fill();
