@@ -15,7 +15,9 @@ import {
   findPlacement, placeFootprint, terrainProblem, type PlaceProblem,
   MAX_SEGMENT_GAP, SEGMENT_BUILD_REACH, SegmentKind, closestOnSegment, encodeRoomAdd, encodeRoomRemove,
   segmentDistance, settlementUnlocked, type ItemDef,
+  ChestAction, EMPTY_SLOT, MATERIAL_COUNT, encodeChestView, type ChestMsg,
 } from "@upperworld/shared";
+import { CHEST_REACH, storeInChest, takeFromChest } from "./chest.ts";
 import {
   LEAD_BREAK, LEAD_REACH, createAnimal, homeBand, isHome, keepHome, moveAnimal, onAnimalHurt, thinkAnimal, type AnimalWorld,
 } from "./animals.ts";
@@ -78,6 +80,11 @@ export class World {
    * Resources fill 0..N-1 at start; buildings take free ids above them.
    */
   private readonly statics: (StaticEntity | undefined)[] = [];
+  // Buildings that do something every tick, kept apart so a tick never walks
+  // every wall on the map. Like keeping index lists next to a C++ vector.
+  private readonly turrets = new Set<Structure>();
+  private readonly farms = new Set<Structure>();
+  private readonly mills = new Set<Structure>();
   /** Buildings per owner, for limits, cleanup on leave, and finding spawn pads. */
   private readonly owned = new Map<number, Set<Structure>>();
 
@@ -133,7 +140,7 @@ export class World {
     this.rand = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 
     const world = this;
-    this.settlements = new Settlements({ structures: this.structures, allied: (a, b) => this.allied(a, b) });
+    this.settlements = new Settlements({ allied: (a, b) => this.allied(a, b) });
     this.animalWorld = {
       get tickNo() { return world.tickNo; },
       rand: this.rand,
@@ -436,10 +443,13 @@ export class World {
         conn.pendingUpgrade = null;
       }
       if (conn.pendingLead) {
-        // F empties your barrel when you stand at it; otherwise it handles leads.
-        if (!this.takeFromBarrel(p)) this.toggleLead(p);
+        // F opens your chest when you stand at it; otherwise it handles leads.
+        if (!this.openChestNear(p)) this.toggleLead(p);
         conn.pendingLead = false;
       }
+      for (const m of conn.pendingChest) this.chestAction(p, m);
+      conn.pendingChest.length = 0;
+      if (p.openChest >= 0 && !this.usableChest(p, p.openChest)) this.closeChest(p);
       if (conn.pendingSegment) {
         this.placeSegment(p, conn.pendingSegment.item, conn.pendingSegment.a, conn.pendingSegment.b);
         conn.pendingSegment = null;
@@ -739,9 +749,8 @@ export class World {
 
   /** Turrets shoot the nearest enemy in range, over walls, like moomoo's. */
   private fireTurrets(): void {
-    for (const s of this.structures.values()) {
-      const t = s.def.turret;
-      if (!t) continue;
+    for (const s of this.turrets) {
+      const t = s.def.turret!;
       if (s.reloadTicks > 0) {
         s.reloadTicks--;
         continue;
@@ -987,7 +996,10 @@ export class World {
     const mine = this.owned.get(p.id);
     if (!mine) this.owned.set(p.id, new Set([s]));
     else mine.add(s);
-    if (s.def.node || s.seg || s.def.furniture) this.settlements.markDirty();
+    this.settlements.add(s);
+    if (s.def.turret) this.turrets.add(s);
+    if (s.def.farm) this.farms.add(s);
+    if (s.def.pps) this.mills.add(s);
     if (s.def.rack) this.updateRacks(p);
     p.statsDirty = true; // the hotbar's "placed / limit"
   }
@@ -1045,48 +1057,53 @@ export class World {
     }));
   }
 
-  /** F at your own barrel (in a closed room): take back everything in it. */
-  private takeFromBarrel(p: Player): boolean {
+  /** The chest with this id, if `p` may use it right now: their side's, in a closed room, within reach. */
+  private usableChest(p: Player, id: number): Structure | null {
+    const s = this.statics[id];
+    if (!(s instanceof Structure) || !s.slots || p.hp <= 0) return null;
+    if (!s.roomId || !this.isAlly(s.ownerId, p)) return null;
+    if (Math.hypot(s.x - p.x, s.y - p.y) - s.radius - PLAYER_RADIUS > CHEST_REACH) return null;
+    return s;
+  }
+
+  /** F next to your chest opens it. */
+  private openChestNear(p: Player): boolean {
     for (const s of this.owned.get(p.id) ?? []) {
-      if (!s.stored || !s.roomId) continue;
-      if (Math.hypot(s.x - p.x, s.y - p.y) - s.radius - PLAYER_RADIUS > LEAD_REACH) continue;
-      if (s.stored.every((n) => n === 0)) continue;
-      for (let m = 0; m < s.stored.length; m++) {
-        p.materials[m] += s.stored[m];
-        s.stored[m] = 0;
-      }
-      p.statsDirty = true;
-      this.setBarrelFill(s);
-      this.notice(p, "Took everything from your barrel");
+      if (!s.slots || !this.usableChest(p, s.id)) continue;
+      p.openChest = s.id;
+      this.sendChest(p, s);
       return true;
     }
     return false;
   }
 
-  /** Hitting your own barrel stores what you carry (not gold, which is your score) up to its size. */
-  private storeInBarrel(p: Player, s: Structure): void {
-    if (!s.roomId) return this.notice(p, "Barrels only work inside a closed room");
-    const cap = s.def.storage!;
-    let total = s.stored!.reduce((a, b) => a + b, 0);
-    for (let m = 0; m < p.materials.length && total < cap; m++) {
-      if (m === Material.Gold) continue;
-      const n = Math.min(Math.floor(p.materials[m]), cap - total);
-      p.materials[m] -= n;
-      s.stored![m] += n;
-      total += n;
-    }
+  private chestAction(p: Player, m: ChestMsg): void {
+    if (m.action === ChestAction.Close) return this.closeChest(p);
+    const s = p.openChest >= 0 ? this.usableChest(p, p.openChest) : null;
+    if (!s) return;
+    if (m.action === ChestAction.Store) {
+      if (m.index >= MATERIAL_COUNT) return;
+      const n = storeInChest(s.slots!, s.def.chest!.perSlot, m.index, Math.min(m.amount, Math.floor(p.materials[m.index])));
+      if (n === 0) return this.notice(p, m.index === Material.Gold ? "Gold can't go in a chest" : "No room in this chest");
+      p.materials[m.index] -= n;
+    } else if (m.action === ChestAction.Take) {
+      const taken = takeFromChest(s.slots!, m.index);
+      if (!taken) return;
+      p.materials[taken.material] += taken.amount;
+    } else return;
     p.statsDirty = true;
-    this.setBarrelFill(s);
-    this.notice(p, `Barrel: ${total} / ${cap}`);
+    // Everyone looking into this chest (you and your tribe) sees the change.
+    for (const q of this.players.values()) if (q.openChest === s.id) this.sendChest(q, s);
   }
 
-  /** A barrel's state byte is how full it is, 0-100, for drawing. */
-  private setBarrelFill(s: Structure): void {
-    const fill = Math.round((100 * s.stored!.reduce((a, b) => a + b, 0)) / s.def.storage!);
-    if (fill !== s.state) {
-      s.state = fill;
-      this.resendStatic(s);
-    }
+  private closeChest(p: Player): void {
+    if (p.openChest < 0) return;
+    p.openChest = -1;
+    this.connectionOf(p)?.send(encodeChestView(this.writer, { id: NO_STATIC, slots: [] }));
+  }
+
+  private sendChest(p: Player, s: Structure): void {
+    this.connectionOf(p)?.send(encodeChestView(this.writer, { id: s.id, slots: s.slots! }));
   }
 
   /** Weapon racks show their owner's best forged skin. */
@@ -1144,15 +1161,16 @@ export class World {
     this.owned.get(s.ownerId)?.delete(s);
     const owner = this.players.get(s.ownerId);
     if (owner) owner.statsDirty = true; // the hotbar's "placed / limit" changed
-    if (s.def.node || s.seg || s.def.furniture) this.settlements.markDirty();
+    this.settlements.remove(s);
+    this.turrets.delete(s);
+    this.farms.delete(s);
+    this.mills.delete(s);
     // A segment can't hang in the air: losing a post takes its segments with it.
-    if (s.def.node) {
-      for (const t of [...this.structures.values()]) if (t.seg && (t.seg.a === s.id || t.seg.b === s.id)) this.removeStructure(t);
-    }
-    // Whoever breaks a barrel takes half of what was in it.
-    const breaker = s.hp <= 0 && s.stored ? this.players.get(s.lastHitBy) : undefined;
+    if (s.def.node) for (const t of this.settlements.segmentsOf(s.id)) this.removeStructure(t);
+    // Whoever breaks a chest takes half of what was in it.
+    const breaker = s.hp <= 0 && s.slots ? this.players.get(s.lastHitBy) : undefined;
     if (breaker && breaker.id !== s.ownerId) {
-      for (let m = 0; m < s.stored!.length; m++) breaker.materials[m] += Math.floor(s.stored![m] / 2);
+      for (const sl of s.slots!) if (sl.material !== EMPTY_SLOT) breaker.materials[sl.material] += Math.floor(sl.amount / 2);
       breaker.statsDirty = true;
     }
   }
@@ -1199,8 +1217,6 @@ export class World {
           if (problem) this.notice(p, problem);
           else this.updateRacks(p);
           blocked = problem !== null;
-        } else if (st.def.storage && st.ownerId === p.id) {
-          this.storeInBarrel(p, st);
         } else if (st.def.gathers !== undefined) {
           blocked = w.gather === 0;
           if (!blocked) this.gather(p, st.def.gathers, w.gather, 4);
@@ -1325,9 +1341,9 @@ export class World {
 
   /** Phase 5: things that happen over time. */
   private worldSystems(): void {
-    for (const s of this.structures.values()) {
-      const farm = s.def.farm;
-      if (!farm || s.state >= farm.stages) continue;
+    for (const s of this.farms) {
+      const farm = s.def.farm!;
+      if (s.state >= farm.stages) continue;
       if (++s.growTicks >= farm.stageSeconds * TICK_RATE) {
         s.state++;
         s.growTicks = 0;
@@ -1337,11 +1353,10 @@ export class World {
 
     // Windmills pay their owner once per second.
     if (this.tickNo % TICK_RATE === 0) {
-      for (const s of this.structures.values()) {
-        if (!s.def.pps) continue;
+      for (const s of this.mills) {
         const owner = this.players.get(s.ownerId);
         if (!owner) continue;
-        owner.materials[Material.Gold] += s.def.pps;
+        owner.materials[Material.Gold] += s.def.pps!;
         owner.statsDirty = true;
       }
     }

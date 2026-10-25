@@ -31,6 +31,7 @@ export class Input {
   onLockAimChange: (on: boolean) => void = () => {};
   /** F: lead an animal, or let it go. */
   onLead: () => void = () => {};
+  onEscape: () => void = () => {};
   /** B: open or close the settlement bar. */
   onSettlement: () => void = () => {};
   /**
@@ -61,6 +62,8 @@ export class Input {
         this.onLockAimChange(this.lockAim);
       } else if (!e.repeat && e.code === "KeyF") {
         this.onLead();
+      } else if (!e.repeat && e.code === "Escape") {
+        this.onEscape();
       } else if (!e.repeat && e.code === "KeyB") {
         this.onSettlement();
       } else if (!e.repeat && e.code === "KeyQ") {

@@ -9,9 +9,9 @@
 import {
   Biome, DESERT_START, ITEMS, MAP_SIZE, PLACE_GAP, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
   VIEW_HEIGHT, VIEW_WIDTH, findPlacement, isBuilding, isStructureKind, placeFootprint, terrainProblem,
-  MAX_SEGMENT_GAP, closestOnSegment, pointInPolygon,
+  MAX_SEGMENT_GAP, closestOnSegment,
 } from "@upperworld/shared";
-import type { GameState, RenderAnimal, RenderPlayer, StaticObject } from "../state.ts";
+import { inRoom, type GameState, type RenderAnimal, type RenderPlayer, type Room, type StaticObject } from "../state.ts";
 import { drawAnimal, drawAnimalHealth, drawLead } from "./animals.ts";
 import { GROUND_COLORS, OUT_OF_MAP } from "./colors.ts";
 import { drawNameAndHealth, drawPlayer } from "./player.ts";
@@ -36,6 +36,8 @@ export class Renderer {
   private readonly mills: StaticObject[] = [];
   private myId: number | null = null;
   private readonly nearMe: StaticObject[] = [];
+  /** Roofed rooms on screen this frame. */
+  private readonly rooms: Room[] = [];
   /** The aim we are sending right now (not the interpolated one), for the building preview. */
   aim = 0;
   /** The cursor in world units, for picking posts when building segments. */
@@ -97,8 +99,13 @@ export class Renderer {
       }
     }
     const now = performance.now();
-    // Room floors go under everything built on them.
-    for (const r of state.rooms.values()) if (r.roofed) drawFloor(ctx, r.points);
+    // Rooms on screen; floors go under everything built on them.
+    const right = left + halfW * 2, bottom = top + halfH * 2;
+    this.rooms.length = 0;
+    for (const r of state.rooms.values()) {
+      if (r.roofed && r.maxX > left && r.minX < right && r.maxY > top && r.minY < bottom) this.rooms.push(r);
+    }
+    for (const r of this.rooms) drawFloor(ctx, r.points);
     for (const s of this.ground) this.drawStatic(s, now);
     for (const s of this.below) this.drawStatic(s, now);
     for (const a of animals) {
@@ -113,13 +120,13 @@ export class Renderer {
     for (const p of players) drawPlayer(ctx, p, renderTime);
     for (const s of this.above) this.drawStatic(s, now);
     // Strangers see roofs; you see inside your own rooms.
-    for (const r of state.rooms.values()) if (r.roofed && r.ownerId !== state.myId) drawRoof(ctx, r.points);
+    for (const r of this.rooms) if (r.ownerId !== state.myId) drawRoof(ctx, r.points);
     for (const s of this.mills) this.drawBlades(s, now);
     this.drawProjectiles(state, renderTime);
     for (const a of animals) drawAnimalHealth(ctx, a.kind, a.x, a.y, a.hpPercent);
     for (const p of players) {
       // Someone under a stranger's roof is hidden, name and all.
-      const hidden = [...state.rooms.values()].some((r) => r.roofed && r.ownerId !== state.myId && pointInPolygon(p.x, p.y, r.points));
+      const hidden = this.rooms.some((r) => r.ownerId !== state.myId && inRoom(r, p.x, p.y));
       if (!hidden) drawNameAndHealth(ctx, p, p.id === state.myId);
     }
     this.drawTexts(state, now);
@@ -213,7 +220,7 @@ export class Renderer {
     const spot = findPlacement(me.x, me.y, this.aim, scale, (x, y) => {
       const terrain = terrainProblem(x, y, scale);
       if (terrain) return terrain;
-      if (def.furniture && ![...state.rooms.values()].some((r) => r.roofed && r.ownerId === this.myId && pointInPolygon(x, y, r.points))) {
+      if (def.furniture && !this.rooms.some((r) => r.ownerId === this.myId && inRoom(r, x, y))) {
         return "room";
       }
       for (const s of near) {

@@ -44,12 +44,13 @@ out of its limit.
 From age 6, B opens the settlement bar (an optional add-on; classic building
 never needs it). Place posts like any building; moomoo walls count as posts
 too. With a segment (wall, door, fence, window, stone, iron) in hand, click one
-of your posts and then another nearby: the segment joins them at any angle, and
+of your posts and then another up to 5 post widths away: the segment joins them at any angle, and
 each further click carries on from the last post. A closed loop becomes a room
 with a floor and a roof (strangers see only the roof); a fence loop is a pen.
 Furniture goes only inside your closed room and stops working if the room is
-broken open: the bed heals, the barrel keeps resources through death (hit it to
-store, F next to it to take everything back), the workbench lets you build iron
+broken open: the bed heals, the chest keeps resources through death (F next to
+it opens a window with 6 slots of up to 300 each: click a resource to store it,
+shift-click to store all of it, click a slot to take it back), the workbench lets you build iron
 segments nearby, the furnace stops the snow slowing you and makes food heal
 more, and the weapon rack shows off your best skin.
 

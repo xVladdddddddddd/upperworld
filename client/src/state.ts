@@ -9,7 +9,7 @@ import {
   BASE_MAX_XP, ClassId, DT_MS, GROUP_LIMITS, HELD_WEAPON, INTERP_DELAY_MS, MATERIAL_COUNT, NO_STATIC,
   NO_WEAPON, PLAYER_MAX_HP, PlayerFlag, STARTING_ITEMS, WeaponId, lerp, lerpAngle,
   type AnimalState, type LeaderboardEntry, type PlayerState, type ProjectileAddMsg, type SnapshotMsg, type StatsMsg,
-  type UpgradesMsg,
+  type UpgradesMsg, pointInPolygon,
 } from "@upperworld/shared";
 
 export interface StaticObject {
@@ -92,6 +92,19 @@ export interface Room {
   ownerId: number;
   roofed: boolean;
   points: number[];
+  /** Bounding box, so off-screen rooms are skipped without looking at their corners. */
+  minX: number; minY: number; maxX: number; maxY: number;
+}
+
+export function makeRoom(id: number, ownerId: number, roofed: boolean, points: number[]): Room {
+  const xs = points.filter((_, i) => i % 2 === 0);
+  const ys = points.filter((_, i) => i % 2 === 1);
+  return { id, ownerId, roofed, points, minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+}
+
+/** Is (x, y) inside this room? The box test first, since it rules out almost every room. */
+export function inRoom(r: Room, x: number, y: number): boolean {
+  return x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY && pointInPolygon(x, y, r.points);
 }
 
 export class GameState {

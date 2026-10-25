@@ -166,8 +166,7 @@ function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h:
 
 /**
  * Posts, furniture, and a short piece of segment for hotbar icons. Returns
- * false for items this file doesn't draw. `state` is a barrel's fill (0-100)
- * or a rack's weapon skin.
+ * false for items this file doesn't draw. `state` is a rack's weapon skin.
  */
 export function drawSettlementItem(ctx: CanvasRenderingContext2D, item: number, s: number, state: number): boolean {
   const lw = s * 0.09;
@@ -187,19 +186,14 @@ export function drawSettlementItem(ctx: CanvasRenderingContext2D, item: number, 
       rect(ctx, -s * 0.9, -s * 0.52, s * 1.35, s * 1.04, s * 0.12, "#c94a4a", 0);
       rect(ctx, s * 0.5, -s * 0.42, s * 0.4, s * 0.84, s * 0.15, "#f1ece0", 0);
       return true;
-    case ItemId.Barrel: {
-      circle(ctx, 0, 0, s, "#8c5a32", lw);
-      // Fuller barrels show their contents at the top.
-      const fill = state === 255 ? 60 : state;
-      circle(ctx, 0, 0, s * 0.75, "#6b4325", 0);
-      if (fill > 0) circle(ctx, 0, 0, s * 0.75 * Math.sqrt(fill / 100), "#d9b16a", 0);
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.88, 0, Math.PI * 2);
-      ctx.lineWidth = s * 0.1;
-      ctx.strokeStyle = "#5a5d61";
-      ctx.stroke();
+    case ItemId.Chest:
+      // A wooden chest seen from above: lid planks, two iron straps, a gold latch at the front (+x).
+      rect(ctx, -s * 0.85, -s, s * 1.7, s * 2, s * 0.14, "#8c5a32", lw);
+      rect(ctx, -s * 0.7, -s * 0.85, s * 1.4, s * 1.7, s * 0.08, "#a5713f", 0);
+      rect(ctx, -s * 0.7, -s * 0.06, s * 1.4, s * 0.12, 0, "#6b4325", 0);
+      for (const y of [-s * 0.6, s * 0.48]) rect(ctx, -s * 0.85, y, s * 1.7, s * 0.14, 0, "#5a5d61", 0);
+      rect(ctx, s * 0.55, -s * 0.2, s * 0.38, s * 0.4, s * 0.06, "#d4b23a", s * 0.05);
       return true;
-    }
     case ItemId.Workbench:
       rect(ctx, -s, -s * 0.7, s * 2, s * 1.4, s * 0.12, WOOD, lw);
       rect(ctx, -s * 0.85, -s * 0.55, s * 1.7, s * 1.1, s * 0.08, WOOD_LIGHT, 0);
