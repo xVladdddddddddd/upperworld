@@ -36,8 +36,16 @@ export interface AnimalWorld {
   animalAttack(a: Animal, target: Player): void;
 }
 
-/** The band of map an animal of this biome lives in. Grassland animals may wade across the river. */
+/**
+ * Animals spawn in their own biome but then roam the whole map, as in moomoo.
+ * Set this to true to keep each kind in its biome (grassland animals could
+ * still wade the river, and a led animal goes anywhere).
+ */
+export const STAY_IN_BIOME = false;
+
+/** The band of map an animal of this biome may wander in. */
 export function homeBand(biome: number): [number, number] {
+  if (!STAY_IN_BIOME) return [0, MAP_SIZE];
   if (biome === Biome.Snow) return [0, SNOW_END];
   if (biome === Biome.Desert) return [DESERT_START, MAP_SIZE];
   return [SNOW_END, DESERT_START];

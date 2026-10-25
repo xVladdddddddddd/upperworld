@@ -38,8 +38,8 @@ const STING_COOLDOWN_TICKS = 5;
 const SPIKE_KNOCKBACK = 450;
 /** Boost pads and teleporters wait this long before working on the same player again. */
 const PAD_COOLDOWN_TICKS = 10;
-/** A pad or trap triggers when your centre is this close to its centre, as a fraction of its size. */
-const PAD_TRIGGER = 0.75;
+/** Boost pad launches fade to this fraction each tick (moomoo's launch carries about 500 units). */
+const BOOST_DECAY = 0.85;
 /** Turret shots fly at moomoo's 1.5 units per ms. */
 const TURRET_SHOT_SPEED = 1500;
 /** A killed animal comes back (somewhere else in its biome) after this long. */
@@ -275,7 +275,7 @@ export class World {
         const dy = a.y - s.y;
         if (s.radius === 0) {
           // Pit traps catch animals too, except one you (or an ally) are leading.
-          const tr = s.size * PAD_TRIGGER;
+          const tr = s.size + r;
           if (s instanceof Structure && s.def.trap && !a.trappedBy && !this.ledBy(a, s.ownerId) && dx * dx + dy * dy < tr * tr) {
             a.trappedBy = s.id;
             this.revealTrap(s);
@@ -509,10 +509,12 @@ export class World {
       // moomoo's slight slide when you let go of a key.
       p.vx += (dx * speed - p.vx) * PLAYER_ACCEL;
       p.vy += (dy * speed - p.vy) * PLAYER_ACCEL;
-      if (p.trappedBy) p.vx = p.vy = 0;
+      if (p.trappedBy) p.vx = p.vy = p.boostX = p.boostY = 0;
 
-      p.x += p.vx * DT;
-      p.y += p.vy * DT;
+      p.x += (p.vx + p.boostX) * DT;
+      p.y += (p.vy + p.boostY) * DT;
+      p.boostX *= BOOST_DECAY;
+      p.boostY *= BOOST_DECAY;
       if (biome === Biome.River && !p.trappedBy) p.x += RIVER_CURRENT * DT;
 
       p.x = clamp(p.x, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
@@ -539,8 +541,8 @@ export class World {
           const dy = p.y - s.y;
           const d2 = dx * dx + dy * dy;
           if (s.radius === 0) {
-            // Walk-over buildings act once per tick, on the first pass.
-            const r = s.size * PAD_TRIGGER;
+            // Walk-over buildings act once per tick, on the first pass, as soon as you touch them.
+            const r = s.size + PLAYER_RADIUS;
             if (pass === 0 && d2 < r * r && s instanceof Structure) this.touchPad(p, s);
             continue;
           }
@@ -637,8 +639,8 @@ export class World {
     if (this.tickNo - last < PAD_COOLDOWN_TICKS) return;
     if (def.boost) {
       this.padTick.set(p.id, this.tickNo);
-      p.vx += Math.cos(s.angle) * def.boost;
-      p.vy += Math.sin(s.angle) * def.boost;
+      p.boostX = Math.cos(s.angle) * def.boost;
+      p.boostY = Math.sin(s.angle) * def.boost;
     } else if (def.teleport) {
       this.padTick.set(p.id, this.tickNo);
       this.findFreeSpot(p, false);
