@@ -101,7 +101,7 @@ export interface ItemDef {
   readonly gathers?: MaterialId;
   /** Enemies that step in are stuck until it breaks; hidden from enemies. */
   readonly trap?: boolean;
-  /** Speed added in the pad's direction, units per second. */
+  /** Launch speed in the pad's direction, units per second (moomoo's 1.5 per ms); it fades out over about half a second. */
   readonly boost?: number;
   /** Health per second while standing on it. */
   readonly healPerSecond?: number;
@@ -132,10 +132,10 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Stone wall", description: "Sturdier wall", group: ItemGroup.Wall, age: 2, pre: ItemId.WoodWall, cost: c([S, 25]), scale: 50, colliderScale: 1, hp: 900 },
   { name: "Castle wall", description: "The strongest wall", group: ItemGroup.Wall, age: 7, pre: ItemId.StoneWall, cost: c([S, 35]), scale: 52, colliderScale: 1, hp: 1500 },
 
-  { name: "Spikes", description: "Hurts enemies that touch it", group: ItemGroup.Spike, age: 1, cost: c([W, 20], [S, 5]), scale: 49, colliderScale: 1, hp: 400, damage: 20 },
-  { name: "Greater spikes", description: "Hurts enemies more", group: ItemGroup.Spike, age: 5, pre: ItemId.Spikes, cost: c([W, 30], [S, 10]), scale: 52, colliderScale: 1, hp: 500, damage: 35 },
-  { name: "Poison spikes", description: "Hurts and poisons enemies", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 35], [S, 15]), scale: 52, colliderScale: 1, hp: 600, damage: 30, poisonDps: 5, poisonSeconds: 5 },
-  { name: "Spinning spikes", description: "Hurts enemies the most", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 30], [S, 20]), scale: 52, colliderScale: 1, hp: 500, damage: 45, spin: 1.5 },
+  { name: "Spikes", description: "Hurts enemies that touch it", group: ItemGroup.Spike, age: 1, cost: c([W, 20], [S, 5]), scale: 49, colliderScale: 1, hp: 400, damage: 15 },
+  { name: "Greater spikes", description: "Hurts enemies more", group: ItemGroup.Spike, age: 5, pre: ItemId.Spikes, cost: c([W, 30], [S, 10]), scale: 52, colliderScale: 1, hp: 500, damage: 25 },
+  { name: "Poison spikes", description: "Hurts and poisons enemies", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 35], [S, 15]), scale: 52, colliderScale: 1, hp: 600, damage: 20, poisonDps: 5, poisonSeconds: 5 },
+  { name: "Spinning spikes", description: "Hurts enemies the most", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 30], [S, 20]), scale: 52, colliderScale: 1, hp: 500, damage: 32, spin: 1.5 },
 
   { name: "Windmill", description: "Generates 1 gold per second", group: ItemGroup.Mill, age: 1, cost: c([W, 50], [S, 10]), scale: 45, colliderScale: 1, hp: 400, pps: 1, spin: 1.6 },
   { name: "Faster windmill", description: "Generates 1.5 gold per second", group: ItemGroup.Mill, age: 5, pre: ItemId.Windmill, cost: c([W, 60], [S, 20]), scale: 47, colliderScale: 1, hp: 500, pps: 1.5, spin: 2.5 },
@@ -145,7 +145,7 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Sapling", description: "Gives wood when hit", group: ItemGroup.Sapling, age: 5, cost: c([W, 150]), scale: 70, colliderScale: 0.5, hp: 0, gathers: W },
 
   { name: "Pit trap", description: "Traps enemies in place; hidden from them", group: ItemGroup.Trap, age: 4, cost: c([W, 30], [S, 30]), scale: 50, colliderScale: 0, hp: 500, trap: true },
-  { name: "Boost pad", description: "Launches you forward", group: ItemGroup.Booster, age: 4, cost: c([W, 5], [S, 20]), scale: 45, colliderScale: 0, hp: 150, boost: 900 },
+  { name: "Boost pad", description: "Launches you forward", group: ItemGroup.Booster, age: 4, cost: c([W, 5], [S, 20]), scale: 45, colliderScale: 0, hp: 150, boost: 1500 },
 
   { name: "Healing pad", description: "Heals 15 health per second while you stand on it", group: ItemGroup.HealPad, age: 7, cost: c([W, 30], [F, 10]), scale: 45, colliderScale: 0, hp: 400, healPerSecond: 15 },
   { name: "Blocker", description: "Enemies cannot build near it", group: ItemGroup.Blocker, age: 7, cost: c([W, 30], [S, 25]), scale: 45, colliderScale: 0, hp: 400, blockRadius: 300 },

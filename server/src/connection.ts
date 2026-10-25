@@ -15,6 +15,8 @@ export class Connection {
   input: InputMsg = { move: 0, aim: 0, buttons: 0 };
   pendingSelect: number | null = null;
   pendingUpgrade: number | null = null;
+  /** F was pressed: pick up or drop an animal's lead. */
+  pendingLead = false;
 
   /** Where the camera is while no player is alive (start screen, after death). */
   viewX = MAP_SIZE / 2;

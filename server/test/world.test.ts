@@ -20,7 +20,7 @@ const firstOf = (world: World, kind: number) => world.resources.find((r) => r.ki
 
 describe("World", () => {
   it("spawns a player and greets them", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { received, player } = connect(world, "Vlad");
     expect(player.name).toBe("Vlad");
     expect(received[0]).toMatchObject({ type: ServerMsg.Welcome, playerId: player.id });
@@ -28,12 +28,12 @@ describe("World", () => {
   });
 
   it("strips control characters and falls back to 'unknown'", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     expect(connect(world, "\u0000\u0007 ").player.name).toBe("unknown");
   });
 
   it("moves at about walking speed in grassland", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { conn, player } = connect(world);
     player.x = 7000;
     player.y = 4000;
@@ -46,7 +46,7 @@ describe("World", () => {
   });
 
   it("gathers wood with fists and earns XP", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { conn, player } = connect(world);
     const tree = firstOf(world, ResourceKind.Tree);
     conn.input = { move: 0, aim: standNextTo(player, tree), buttons: Button.Attack };
@@ -56,7 +56,7 @@ describe("World", () => {
   });
 
   it("bounces off ore that needs a better tool", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { conn, player, received } = connect(world);
     const ore = firstOf(world, ResourceKind.IronOre);
     conn.input = { move: 0, aim: standNextTo(player, ore), buttons: Button.Attack };
@@ -66,7 +66,7 @@ describe("World", () => {
   });
 
   it("pushes players out of rocks", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { player } = connect(world);
     const rock = firstOf(world, ResourceKind.Stone);
     player.x = rock.x + 1;
@@ -76,7 +76,7 @@ describe("World", () => {
   });
 
   it("eats an apple: 10 food for 20 health", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { conn, player } = connect(world);
     player.hp = 50;
     player.materials[Material.Food] = 15;
@@ -89,7 +89,7 @@ describe("World", () => {
   });
 
   it("lets players punch each other to death, then resets them", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const a = connect(world, "attacker");
     const b = connect(world, "victim");
     a.player.x = b.player.x - PLAYER_RADIUS * 2 - 10;
@@ -109,7 +109,7 @@ describe("World", () => {
   });
 
   it("only sends static objects once, then removes them when out of view", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { player, received } = connect(world);
     const adds = () => received.flatMap((m) => (m.type === ServerMsg.Snapshot ? m.staticAdds.map((s) => s.id) : []));
     const removes = () => received.flatMap((m) => (m.type === ServerMsg.Snapshot ? m.staticRemoves : []));
@@ -126,7 +126,7 @@ describe("World", () => {
 
 describe("auto attack (E)", () => {
   it("keeps swinging with a weapon without the button held", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { conn, player } = connect(world);
     const tree = firstOf(world, ResourceKind.Tree);
     conn.input = { move: 0, aim: standNextTo(player, tree), buttons: Button.AutoAttack };
@@ -135,7 +135,7 @@ describe("auto attack (E)", () => {
   });
 
   it("never eats or swings while holding food", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const { conn, player } = connect(world);
     const tree = firstOf(world, ResourceKind.Tree);
     player.hp = 50;

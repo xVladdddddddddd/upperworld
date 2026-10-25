@@ -33,7 +33,8 @@ npm start          # one process serves client/dist and the game on :8081 (PORT 
 ## Controls
 
 WASD or arrows to move, mouse to aim, left click or space to hit, E to toggle
-auto attack (weapons only, as in moomoo), X to lock your facing direction. The
+auto attack (weapons only, as in moomoo), X to lock your facing direction, F
+to put a nearby chicken, pig or cow on a lead (F again lets go). The
 hotbar starts with your weapon (1), then your bow once the class tree gives you
 one (2), then items: pick one with its number and click to use it (eat or
 place). Q selects your food. Hover a building to see how many you have placed
@@ -62,6 +63,10 @@ Three npm workspaces in one repo:
   (resources, later buildings) built once, one player grid rebuilt every tick.
 - `worldgen.ts`: seeded placement of trees, bushes, stone and the eight ores by
   biome.
+- `animals.ts`: animal behaviour (wander, flee, charge, follow a lead). The
+  World handles their movement, collisions and damage; animals only decide
+  where to go. `new World({ animals: false })` or a row's `count: 0` in
+  `shared/src/data/animals.ts` turns them off.
 - `progression.ts`: age-up cards. Building picks and class-tree picks share
   one card id space (`shared/src/data/classes.ts`), so the schedule has no
   special case for classes.
@@ -105,5 +110,8 @@ From the architecture plan:
 5. ✅ Gathering and combat: fists, tool tiers, health, apples, death and respawn
 6. ✅ Building: all of moomoo's classic buildings and foods, placement rules, limits, age-up cards
 7. ✅ Progression: class tree (ages 3, 6, 10, 16, 22) with perks and helmets, all twelve weapons, bows and projectiles, poison, turrets, platforms
-8. Living world: animals, crops, settlements add-on
+8. Living world, in three parts:
+   - 8a ✅ Animals: nine kinds across the biomes, AI, food drops, F to lead
+   - 8b Farm plots and ore uses
+   - 8c Settlement add-on
 9. Social: tribes, chat, deploy

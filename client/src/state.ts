@@ -8,7 +8,7 @@
 import {
   BASE_MAX_XP, ClassId, DT_MS, GROUP_LIMITS, HELD_WEAPON, INTERP_DELAY_MS, MATERIAL_COUNT, NO_STATIC,
   NO_WEAPON, PLAYER_MAX_HP, PlayerFlag, STARTING_ITEMS, WeaponId, lerp, lerpAngle,
-  type LeaderboardEntry, type PlayerState, type ProjectileAddMsg, type SnapshotMsg, type StatsMsg,
+  type AnimalState, type LeaderboardEntry, type PlayerState, type ProjectileAddMsg, type SnapshotMsg, type StatsMsg,
   type UpgradesMsg,
 } from "@upperworld/shared";
 
@@ -46,6 +46,18 @@ export interface RenderPlayer {
 interface BufferedSnapshot {
   tick: number;
   players: Map<number, PlayerState>;
+  animals: Map<number, AnimalState>;
+}
+
+/** An animal as drawn this frame (interpolated). */
+export interface RenderAnimal {
+  id: number;
+  kind: number;
+  x: number;
+  y: number;
+  angle: number;
+  hpPercent: number;
+  leaderId: number;
 }
 
 export interface FloatingText {
@@ -117,7 +129,9 @@ export class GameState {
       }
       if (p.id === this.myId) this.held = p.held;
     }
-    this.snapshots.push({ tick: s.tick, players });
+    const animals = new Map<number, AnimalState>();
+    for (const a of s.animals) animals.set(a.id, a);
+    this.snapshots.push({ tick: s.tick, players, animals });
     if (this.snapshots.length > MAX_BUFFERED) this.snapshots.shift();
 
     for (const a of s.staticAdds) this.statics.set(a.id, { ...a, wiggleAngle: 0, wiggleStart: -1e9 });
@@ -130,15 +144,17 @@ export class GameState {
     return performance.now() - this.clockOffset - INTERP_DELAY_MS;
   }
 
-  /** All players as they were at renderTime(), blended between snapshots. */
-  interpolatedPlayers(out: RenderPlayer[]): RenderPlayer[] {
-    out.length = 0;
+  /**
+   * The two buffered snapshots around renderTime() and how far between them
+   * we are (0 to 1). If we ran out of snapshots (lag), hold the newest rather
+   * than guessing where things went.
+   */
+  private bracket(): { a: BufferedSnapshot; b: BufferedSnapshot; f: number } | null {
     const n = this.snapshots.length;
-    if (n === 0) return out;
+    if (n === 0) return null;
     const t = this.renderTime() / DT_MS; // in ticks, fractional
 
-    // Find a, b with a.tick <= t < b.tick. If we ran out of snapshots (lag),
-    // hold the newest rather than guessing where things went.
+    // Find a, b with a.tick <= t < b.tick.
     let a = this.snapshots[n - 1];
     let b = a;
     for (let i = n - 2; i >= 0; i--) {
@@ -151,6 +167,32 @@ export class GameState {
     }
     const span = b.tick - a.tick;
     const f = span > 0 ? Math.min(1, Math.max(0, (t - a.tick) / span)) : 0;
+    return { a, b, f };
+  }
+
+  /** All animals as they were at renderTime(). */
+  interpolatedAnimals(out: RenderAnimal[]): RenderAnimal[] {
+    out.length = 0;
+    const br = this.bracket();
+    if (!br) return out;
+    const { a, b, f } = br;
+    for (const ab of b.animals.values()) {
+      const aa = a.animals.get(ab.id) ?? ab;
+      out.push({
+        id: ab.id, kind: ab.kind,
+        x: lerp(aa.x, ab.x, f), y: lerp(aa.y, ab.y, f), angle: lerpAngle(aa.angle, ab.angle, f),
+        hpPercent: ab.hpPercent, leaderId: ab.leaderId,
+      });
+    }
+    return out;
+  }
+
+  /** All players as they were at renderTime(), blended between snapshots. */
+  interpolatedPlayers(out: RenderPlayer[]): RenderPlayer[] {
+    out.length = 0;
+    const br = this.bracket();
+    if (!br) return out;
+    const { a, b, f } = br;
 
     for (const pb of b.players.values()) {
       const pa = a.players.get(pb.id) ?? pb;

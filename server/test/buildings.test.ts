@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, CLASS_CARD_BASE, HELD_WEAPON, ItemId, Material, PLAYER_RADIUS, RIVER_Y, ServerMsg,
+  Button, CLASS_CARD_BASE, HELD_WEAPON, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_Y, ServerMsg,
   TICK_RATE, type ItemIdT,
 } from "@upperworld/shared";
 import { chooseUpgrade, grantAgeUp, upgradeOptions } from "../src/progression.ts";
@@ -21,10 +21,11 @@ function build(world: World, c: TestClient, item: ItemIdT, angle = 0) {
   c.conn.input = { move: 0, aim: angle, buttons: Button.Attack };
   world.tick();
   c.conn.input = { move: 0, aim: angle, buttons: 0 };
+  world.tick(); // let go of the button, as a real click does
 }
 
 function setup(names = ["builder"]) {
-  const world = new World();
+  const world = new World({ animals: false });
   const clients = names.map((n) => connect(world, n));
   const [x, y] = clearSpot(world);
   clients.forEach((c, i) => {
@@ -60,6 +61,17 @@ describe("placing buildings", () => {
     build(world, c, ItemId.WoodWall);
     build(world, c, ItemId.Spikes);
     expect(world.structures.size).toBe(1);
+  });
+
+  it("snaps a wall placed slightly into another so the two touch, with no gap", () => {
+    const { world, clients: [c] } = setup();
+    build(world, c, ItemId.WoodWall, 0);
+    build(world, c, ItemId.WoodWall, (40 * Math.PI) / 180); // straight ahead would overlap the first
+    const [a, b] = [...world.structures.values()];
+    expect(b).toBeDefined();
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    expect(d).toBeGreaterThanOrEqual(a.size + b.size);
+    expect(d).toBeLessThan(a.size + b.size + 8);
   });
 
   it("refuses to build in the river", () => {
@@ -121,7 +133,7 @@ describe("what buildings do", () => {
     enemy.player.x = spike.x + 10;
     enemy.player.y = spike.y;
     world.tick();
-    expect(enemy.player.hp).toBe(80);
+    expect(enemy.player.hp).toBe(100 - ITEMS[ItemId.Spikes].damage!);
   });
 
   it("windmills pay their owner 1 gold per second", () => {
@@ -186,6 +198,19 @@ describe("pit traps", () => {
 });
 
 describe("blockers and mines", () => {
+  it("a boost pad launches you as soon as you touch its edge", () => {
+    const { world, clients: [c] } = setup();
+    c.player.items.push(ItemId.BoostPad);
+    build(world, c, ItemId.BoostPad, 0); // points +x
+    const pad = [...world.structures.values()][0];
+    // Stand just touching its left edge.
+    c.player.x = pad.x - pad.size - PLAYER_RADIUS + 5;
+    c.player.y = pad.y;
+    const x0 = c.player.x;
+    for (let i = 0; i < TICK_RATE; i++) world.tick();
+    expect(c.player.x - x0).toBeGreaterThan(400);
+  });
+
   it("an enemy blocker stops you building nearby", () => {
     const { world, clients: [owner, enemy] } = setup(["owner", "enemy"]);
     owner.player.items.push(ItemId.Blocker);

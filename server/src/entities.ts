@@ -5,7 +5,7 @@
 import {
   BASE_MAX_XP, ClassId, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
   PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WeaponId,
-  type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
+  type AnimalKindT, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
 
 /**
@@ -80,12 +80,21 @@ export class Player {
   y = 0;
   vx = 0;
   vy = 0;
+  /** A boost pad's launch: velocity on top of walking that fades by BOOST_DECAY each tick. */
+  boostX = 0;
+  boostY = 0;
   angle = 0;
 
   // Latest input, copied from the connection at the start of each tick
   move = 0;
   attacking = false;
   autoAttack = false;
+  /**
+   * The click that placed a building or ate food is spent: the weapon does not
+   * swing again until the button is released (otherwise holding the click a
+   * moment too long swings right after placing).
+   */
+  clickSpent = false;
 
   // Combat
   hp = PLAYER_MAX_HP;
@@ -101,6 +110,8 @@ export class Player {
   reloadSecondary = 0;
   /** Last tick this player stood on a platform; their arrows then fly over buildings. */
   platformTick = -1;
+  /** Animal on this player's lead (F), or 0. */
+  leading = 0;
   /** Snapshot flags for this tick (PlayerFlag bits); cleared every tick. */
   flags = 0;
   /** Tick of the last cactus or spike hit, so touching one hurts in pulses, not 20 times a second. */
@@ -178,4 +189,45 @@ export class Projectile {
     readonly poisonDps: number,
     readonly poisonSeconds: number,
   ) {}
+}
+
+/** What an animal is doing; see animals.ts. */
+export const AnimalState = { Wander: 0, Flee: 1, Chase: 2 } as const;
+
+/** A moving creature. Like Player, every field is set in the same order so V8 keeps one shape. */
+export class Animal {
+  vx = 0;
+  vy = 0;
+  angle: number;
+  hp: number;
+  state: number = AnimalState.Wander;
+  /** Ticks left in the current state (wander leg, flee, neutral chase). */
+  timer = 0;
+  /** Walking during a wander leg, or standing still. */
+  moving = false;
+  /** Player being chased, or the one that scared it. */
+  targetId = 0;
+  fleeX = 0;
+  fleeY = 0;
+  attackTicks = 0;
+  lastStingTick = -1000;
+  /** Player leading it on a rope (F), or 0. */
+  leaderId = 0;
+  /** The pit trap holding it, or 0. */
+  trappedBy = 0;
+
+  constructor(
+    readonly id: number,
+    readonly kind: AnimalKindT,
+    public x: number,
+    public y: number,
+    /** Its home band: it wanders between these heights, so wolves stay in the snow. A led animal may leave it, and walks back once let go. */
+    readonly minY: number,
+    readonly maxY: number,
+    hp: number,
+    angle: number,
+  ) {
+    this.hp = hp;
+    this.angle = angle;
+  }
 }

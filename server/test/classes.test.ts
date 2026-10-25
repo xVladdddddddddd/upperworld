@@ -18,7 +18,7 @@ function atAge(c: TestClient, age: number) {
 }
 
 function duel() {
-  const world = new World();
+  const world = new World({ animals: false });
   const shooter = connect(world, "shooter");
   const target = connect(world, "target");
   const [x, y] = clearSpot(world, 500);
@@ -38,6 +38,7 @@ function build(world: World, c: TestClient, item: ItemIdT, angle: number) {
   c.conn.input = { move: 0, aim: angle, buttons: Button.Attack };
   world.tick();
   c.conn.input = { move: 0, aim: angle, buttons: 0 };
+  world.tick(); // let go of the button, as a real click does
 }
 
 function shootOnce(world: World, c: TestClient, angle = 0) {
@@ -53,7 +54,7 @@ const run = (world: World, ticks: number) => {
 
 describe("class tree", () => {
   it("offers Melee or Archer at age 3, then the other branch's weapon at age 6", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     atAge(c, 3);
     expect(upgradeOptions(c.player)).toEqual([card("Melee"), card("Archer")]);
@@ -72,7 +73,7 @@ describe("class tree", () => {
   });
 
   it("only offers your own branch's cards", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     atAge(c, 3);
     chooseUpgrade(c.player, card("Melee"));
@@ -83,7 +84,7 @@ describe("class tree", () => {
   });
 
   it("gives the Heavy Knight 20% more health and keeps the health fraction", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     c.player.cls = ClassId.Melee;
     c.player.hp = 50;
@@ -94,7 +95,7 @@ describe("class tree", () => {
   });
 
   it("makes the Samurai swing faster", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     const normal = reloadTicks(c.player, WeaponId.Katana, DT_MS);
     c.player.cls = ClassId.Samurai;
@@ -102,7 +103,7 @@ describe("class tree", () => {
   });
 
   it("offers the triple crossbow at 22 only to a Huntsman with the crossbow", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     c.player.cls = ClassId.Huntsman;
     c.player.secondary = WeaponId.LargeBow;
@@ -113,7 +114,7 @@ describe("class tree", () => {
   });
 
   it("drops age-up points past the last card age instead of hoarding them", () => {
-    const world = new World();
+    const world = new World({ animals: false });
     const c = connect(world);
     c.player.upgradeAge = 23;
     c.player.upgradePoints = 2;
@@ -192,13 +193,14 @@ describe("bows and projectiles", () => {
     expect([...world.structures.values()][0].hp).toBe(380 - 25);
   });
 
-  it("flies over your own wall", () => {
+  it("is stopped by your own wall too, without hurting it (moomoo)", () => {
     const { world, shooter, target } = duel();
     build(world, shooter, ItemId.WoodWall, 0);
     shooter.player.secondary = WeaponId.NormalBow;
     shootOnce(world, shooter);
     run(world, 10);
-    expect(target.player.hp).toBe(75);
+    expect(target.player.hp).toBe(100);
+    expect([...world.structures.values()][0].hp).toBe(380);
   });
 
   it("flies over enemy walls when fired from a platform", () => {
@@ -248,5 +250,23 @@ describe("hotbar counts", () => {
     build(world, c, ItemId.WoodWall, 0);
     const stats = c.received.filter((m) => m.type === ServerMsg.Stats).at(-1);
     expect(stats?.type === ServerMsg.Stats && stats.placed[ITEMS[ItemId.WoodWall].group]).toBe(1);
+  });
+});
+
+describe("using an item", () => {
+  it("does not swing the weapon while the placing click is still held", () => {
+    const { world, shooter: c } = duel();
+    c.conn.pendingSelect = ItemId.WoodWall;
+    c.conn.input = { move: 0, aim: Math.PI / 2, buttons: Button.Attack };
+    world.tick(); // places the wall
+    expect(world.structures.size).toBe(1);
+    const swung = () => c.player.reloadPrimary > 0;
+    for (let i = 0; i < 5; i++) world.tick(); // button still held
+    expect(swung()).toBe(false);
+    c.conn.input = { move: 0, aim: Math.PI / 2, buttons: 0 };
+    world.tick();
+    c.conn.input = { move: 0, aim: Math.PI / 2, buttons: Button.Attack };
+    world.tick(); // a fresh click swings
+    expect(swung()).toBe(true);
   });
 });
