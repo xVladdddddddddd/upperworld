@@ -45,7 +45,7 @@ export const ItemId = {
   StoneWallSegment: 30,
   IronWallSegment: 31,
   Bed: 32,
-  Barrel: 33,
+  Chest: 33,
   Workbench: 34,
   Furnace: 35,
   WeaponRack: 36,
@@ -80,7 +80,7 @@ export const ItemGroup = {
   Post: 16,
   Segment: 17,
   Bed: 18,
-  Barrel: 19,
+  Chest: 19,
   Workbench: 20,
   Furnace: 21,
   Rack: 22,
@@ -92,7 +92,7 @@ export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3,
 export const GROUP_NAMES: readonly string[] = [
   "Food", "Wall", "Spike", "Windmill", "Mine", "Sapling", "Trap", "Boost pad",
   "Healing pad", "Blocker", "Teleporter", "Spawn pad", "Turret", "Platform", "Farm plot", "Anvil",
-  "Post", "Segment", "Bed", "Barrel", "Workbench", "Furnace", "Weapon rack", "Decoration",
+  "Post", "Segment", "Bed", "Chest", "Workbench", "Furnace", "Weapon rack", "Decoration",
 ];
 
 export interface Cost { readonly material: MaterialId; readonly amount: number }
@@ -169,8 +169,8 @@ export interface ItemDef {
   readonly furniture?: boolean;
   /** Must be built within reach of your working workbench. */
   readonly needsWorkbench?: boolean;
-  /** Barrel: holds this many resources in total, and keeps them when you die. */
-  readonly storage?: number;
+  /** Chest: `slots` slots, each holding up to `perSlot` of one material. Kept when you die. */
+  readonly chest?: { readonly slots: number; readonly perSlot: number };
   /** Workbench: how far it reaches for `needsWorkbench` pieces. */
   readonly workbench?: number;
   /** Furnace: no snow slowdown within this radius, and food heals more. */
@@ -231,7 +231,7 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Stone wall segment", description: "Sturdier; needs the stone wall", group: ItemGroup.Segment, age: 9, settlement: true, needs: [ItemId.StoneWall, ItemId.CastleWall], cost: c([S, 35]), scale: 13, colliderScale: 1, hp: 900, segment: SegmentKind.Wall },
   { name: "Iron wall segment", description: "The strongest; build it near your workbench", group: ItemGroup.Segment, age: 12, settlement: true, needsWorkbench: true, cost: c([S, 30], [I, 10]), scale: 14, colliderScale: 1, hp: 1500, segment: SegmentKind.Wall },
   { name: "Bed", description: "Heals 10 health per second while you lie on it", group: ItemGroup.Bed, age: 6, settlement: true, furniture: true, cost: c([W, 50], [F, 20]), scale: 34, colliderScale: 0, hp: 300, healPerSecond: 10 },
-  { name: "Barrel", description: "Hit it to store resources, F to take them; keeps them when you die", group: ItemGroup.Barrel, age: 8, settlement: true, furniture: true, cost: c([W, 60]), scale: 26, colliderScale: 1, hp: 400, storage: 500 },
+  { name: "Chest", description: "F to open: store resources in its slots; keeps them when you die", group: ItemGroup.Chest, age: 8, settlement: true, furniture: true, cost: c([W, 60]), scale: 28, colliderScale: 1, hp: 400, chest: { slots: 6, perSlot: 300 } },
   { name: "Workbench", description: "Iron wall segments must be built near it", group: ItemGroup.Workbench, age: 9, settlement: true, furniture: true, cost: c([W, 80], [S, 40]), scale: 32, colliderScale: 1, hp: 500, workbench: 700 },
   { name: "Furnace", description: "Warms you nearby: no snow slowdown, food heals 20% more", group: ItemGroup.Furnace, age: 11, settlement: true, furniture: true, cost: c([S, 60], [C, 20]), scale: 30, colliderScale: 1, hp: 600, warmth: 350 },
   { name: "Weapon rack", description: "Shows off your best weapon skin", group: ItemGroup.Rack, age: 13, settlement: true, furniture: true, cost: c([W, 40], [I, 10]), scale: 30, colliderScale: 1, hp: 300, rack: true },

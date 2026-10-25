@@ -3,7 +3,7 @@ import { BinaryWriter } from "../src/binary.ts";
 import { MATERIAL_COUNT } from "../src/data/resources.ts";
 import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
 import {
-  ClientMsg, ServerMsg, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
+  ChestAction, ClientMsg, EMPTY_SLOT, ServerMsg, encodeChest, encodeChestView, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
   encodeChooseUpgrade, encodeInput, encodeLead, encodePlaceSegment, encodeRoomAdd, encodeRoomRemove, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, NO_STATIC, encodeStats, encodeUpgrades, encodeWelcome,
 } from "../src/protocol.ts";
@@ -33,6 +33,8 @@ describe("client messages", () => {
     expect(decodeClientMessage(encodeLead(w))).toEqual({ type: ClientMsg.Lead });
     expect(decodeClientMessage(encodePlaceSegment(w, { item: 27, a: 4000, b: 65000 })))
       .toEqual({ type: ClientMsg.PlaceSegment, item: 27, a: 4000, b: 65000 });
+    expect(decodeClientMessage(encodeChest(w, { action: ChestAction.Store, index: 2, amount: 300 })))
+      .toEqual({ type: ClientMsg.Chest, action: ChestAction.Store, index: 2, amount: 300 });
   });
 
   it("rejects unknown and truncated messages", () => {
@@ -104,5 +106,10 @@ describe("server messages", () => {
     const room = { id: 9, ownerId: 3, roofed: true, points: [100, 200, 300, 200, 300, 400] };
     expect(decodeServerMessage(encodeRoomAdd(w, room))).toEqual({ type: ServerMsg.RoomAdd, ...room });
     expect(decodeServerMessage(encodeRoomRemove(w, 9))).toEqual({ type: ServerMsg.RoomRemove, id: 9 });
+  });
+
+  it("Chest view", () => {
+    const view = { id: 700, slots: [{ material: 1, amount: 300 }, { material: EMPTY_SLOT, amount: 0 }] };
+    expect(decodeServerMessage(encodeChestView(w, view))).toEqual({ type: ServerMsg.Chest, ...view });
   });
 });

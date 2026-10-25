@@ -1,6 +1,7 @@
 // A player in moomoo.io style: a round body with two round hands in front,
-// facing the mouse. Fists punch with alternating hands, swords and axes sweep
-// across the front, and bows are drawn and released.
+// facing the mouse. Fists punch with alternating hands, melee weapons are held
+// pointing forward in the right hand and swung by turning the whole player,
+// and bows are drawn and released.
 
 import { HELD_SECONDARY, HELD_WEAPON, ITEMS, PLAYER_RADIUS, SKIN_COLORS, WEAPONS, WeaponId, isBuilding } from "@upperworld/shared";
 import type { RenderPlayer } from "../state.ts";
@@ -11,6 +12,11 @@ import { drawHelmet, drawWeapon, isBow } from "./weapons.ts";
 const HAND_RADIUS = 15;
 const HAND_SPREAD = 0.78;
 const HAND_DIST = PLAYER_RADIUS;
+/** Moomoo's melee swing: turn this far left, fast (the first quarter), then back slowly. */
+const SWING_ANGLE = Math.PI / 2;
+const SWING_OUT = 0.25;
+/** Moomoo holds melee weapons at a slant: turned this far outward (away from the body) from straight ahead. */
+const WEAPON_TILT = Math.PI / 7;
 
 function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string, lineWidth: number): void {
   ctx.beginPath();
@@ -46,14 +52,17 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
   const skin = SKIN_COLORS[p.skin] ?? SKIN_COLORS[0];
   const holdingWeapon = p.held === HELD_WEAPON || p.held === HELD_SECONDARY;
   const weapon = holdingWeapon ? p.weapon : WeaponId.Fists;
-  const swingMs = Math.min(WEAPONS[weapon]?.reloadMs ?? 250, 300);
-  const t = (renderTime - p.swingTime) / swingMs;
+  const melee = weapon !== WeaponId.Fists && !isBow(weapon);
+  const reloadMs = WEAPONS[weapon]?.reloadMs ?? 250;
+  const t = (renderTime - p.swingTime) / (melee ? reloadMs : Math.min(reloadMs, 300));
+  const swinging = t >= 0 && t < 1;
   // 0 -> 1 -> 0 over the swing: the hand goes out and comes back.
-  const punch = t >= 0 && t < 1 ? Math.sin(t * Math.PI) : 0;
+  const punch = swinging ? Math.sin(t * Math.PI) : 0;
+  const turn = !melee || !swinging ? 0 : t < SWING_OUT ? t / SWING_OUT : 1 - (t - SWING_OUT) / (1 - SWING_OUT);
 
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.rotate(p.angle);
+  ctx.rotate(p.angle - turn * SWING_ANGLE);
 
   if (weapon === WeaponId.Fists || !holdingWeapon) {
     for (const side of [-1, 1]) {
@@ -75,20 +84,17 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
     circle(ctx, bowX, -6, HAND_RADIUS, skin, 5.5);
     circle(ctx, bowX - 10 - pull * 16, 8, HAND_RADIUS, skin, 5.5);
   } else {
-    // Melee weapons are gripped in the right hand and swept across the front:
-    // the whole arm swings from the right side to the left.
-    ctx.save();
-    ctx.rotate(-punch * 1.5 + 0.35);
-    const hx = HAND_DIST * Math.cos(0.55);
-    const hy = HAND_DIST * Math.sin(0.55);
+    // Moomoo style: hands at 45 degrees either side, the weapon held
+    // diagonally out from the right hand, drawn under the hands.
+    const hx = HAND_DIST * Math.cos(HAND_SPREAD);
+    const hy = HAND_DIST * Math.sin(HAND_SPREAD);
     ctx.save();
     ctx.translate(hx, hy);
-    ctx.rotate(-0.55);
+    ctx.rotate(WEAPON_TILT);
     drawWeapon(ctx, weapon, 0, p.weaponSkin);
     ctx.restore();
     circle(ctx, hx, hy, HAND_RADIUS, skin, 5.5);
-    circle(ctx, hx - 4, hy - 26, HAND_RADIUS, skin, 5.5);
-    ctx.restore();
+    circle(ctx, hx, -hy, HAND_RADIUS, skin, 5.5);
   }
   circle(ctx, 0, 0, PLAYER_RADIUS, skin, 5.5);
   drawHelmet(ctx, p.cls, PLAYER_RADIUS);

@@ -110,6 +110,10 @@ wss.on("connection", (ws: WebSocket) => {
         case ClientMsg.PlaceSegment:
           conn.pendingSegment = { item: msg.item, a: msg.a, b: msg.b };
           break;
+        case ClientMsg.Chest:
+          // A few clicks per tick is plenty; more is spam.
+          if (conn.pendingChest.length < 8) conn.pendingChest.push({ action: msg.action, index: msg.index, amount: msg.amount });
+          break;
       }
     } catch {
       conn.kick("malformed message");

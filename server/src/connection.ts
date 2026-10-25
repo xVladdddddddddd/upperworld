@@ -3,7 +3,7 @@
 // "inputs are queued, never applied directly" rule from the architecture plan,
 // and it means nothing changes the world halfway through a tick.
 
-import { MAP_SIZE, type InputMsg, type JoinMsg, type PlaceSegmentMsg } from "@upperworld/shared";
+import { MAP_SIZE, type ChestMsg, type InputMsg, type JoinMsg, type PlaceSegmentMsg } from "@upperworld/shared";
 import type { Player } from "./entities.ts";
 
 export class Connection {
@@ -19,6 +19,8 @@ export class Connection {
   pendingLead = false;
   /** A segment to build between two posts. */
   pendingSegment: PlaceSegmentMsg | null = null;
+  /** Chest clicks since the last tick, applied in order. */
+  readonly pendingChest: ChestMsg[] = [];
 
   /** Where the camera is while no player is alive (start screen, after death). */
   viewX = MAP_SIZE / 2;

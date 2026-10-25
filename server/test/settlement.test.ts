@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, HELD_SECONDARY, ITEMS, ItemId, Material, PLAYER_RADIUS, SNOW_END, ServerMsg, TICK_RATE, WeaponId,
+  Button, ChestAction, HELD_SECONDARY, ITEMS, ItemId, Material, PLAYER_RADIUS, SNOW_END, ServerMsg, TICK_RATE, WeaponId,
   type ItemIdT,
 } from "@upperworld/shared";
 import type { Structure } from "../src/entities.ts";
@@ -98,6 +98,10 @@ describe("segments", () => {
     const far = post(world, c, x + 400, y);
     join(world, c, a, far);
     expect(newest(world)).toBe(far);
+    // 250 apart (206 between their edges) is within the longer gap.
+    const near = post(world, c, x, y + 250);
+    join(world, c, a, near);
+    expect(newest(world).seg).toMatchObject({ a: a.id, b: near.id });
 
     const b = post(world, c, x + 150, y);
     const up = post(world, c, x + 75, y - 80);
@@ -225,35 +229,76 @@ describe("furniture", () => {
     expect(c.player.hp).toBeLessThan(52);
   });
 
-  it("a barrel stores what you hit it with, F takes it back, and a raider gets half", () => {
+  it("a chest opens with F, stores what you pick in 300-slots, and a raider gets half", () => {
     const { world, clients: [c, raider], x, y } = setup(["owner", "raider"]);
     room(world, c, x, y);
-    use(world, c, ItemId.Barrel);
-    const barrel = newest(world);
+    use(world, c, ItemId.Chest);
+    const chest = newest(world);
+    const slots = chest.slots!;
+    expect(slots).toHaveLength(6);
     c.player.materials.fill(0);
-    c.player.materials[Material.Wood] = 300;
-    c.player.materials[Material.Stone] = 300;
-    c.player.x = barrel.x - 75;
-    c.player.y = barrel.y;
-    use(world, c, 255, 0);
-    expect(barrel.stored![Material.Wood] + barrel.stored![Material.Stone]).toBe(500);
-    expect(c.player.materials[Material.Wood] + c.player.materials[Material.Stone]).toBe(100);
+    c.player.materials[Material.Wood] = 700;
+    c.player.materials[Material.Stone] = 100;
+    c.player.materials[Material.Gold] = 100;
+    c.player.x = chest.x - 75;
+    c.player.y = chest.y;
+
+    // Nothing happens until it is open.
+    c.conn.pendingChest.push({ action: ChestAction.Store, index: Material.Wood, amount: 300 });
+    world.tick();
+    expect(c.player.materials[Material.Wood]).toBe(700);
 
     c.conn.pendingLead = true; // F
     world.tick();
-    expect(c.player.materials[Material.Wood] + c.player.materials[Material.Stone]).toBe(600);
+    expect(c.player.openChest).toBe(chest.id);
+    const views = () => c.received.filter((m) => m.type === ServerMsg.Chest);
+    expect(views().at(-1)).toMatchObject({ id: chest.id });
 
-    run(world, 5); // fists reload
-    use(world, c, 255, 0);
-    raider.player.materials.fill(0);
-    raider.player.x = barrel.x - 75;
-    raider.player.y = barrel.y;
+    // 650 wood fills two slots and part of a third; stone gets its own slot; gold never goes in.
+    c.conn.pendingChest.push(
+      { action: ChestAction.Store, index: Material.Wood, amount: 300 },
+      { action: ChestAction.Store, index: Material.Wood, amount: 350 },
+      { action: ChestAction.Store, index: Material.Stone, amount: 9999 },
+      { action: ChestAction.Store, index: Material.Gold, amount: 100 },
+    );
+    world.tick();
+    expect(slots.map((sl) => sl.amount)).toEqual([300, 300, 50, 100, 0, 0]);
+    expect(slots[3].material).toBe(Material.Stone);
+    expect(c.player.materials[Material.Wood]).toBe(50);
+    expect(c.player.materials[Material.Stone]).toBe(0);
+    expect(c.player.materials[Material.Gold]).toBe(100);
+
+    // Topping up fills the part-full wood slot before an empty one.
+    c.conn.pendingChest.push({ action: ChestAction.Store, index: Material.Wood, amount: 50 });
+    world.tick();
+    expect(slots[2].amount).toBe(100);
+
+    c.conn.pendingChest.push({ action: ChestAction.Take, index: 0, amount: 0 });
+    world.tick();
+    expect(c.player.materials[Material.Wood]).toBe(300);
+    expect(slots[0].amount).toBe(0);
+
+    // Walking away closes it.
     c.player.x -= 1000;
-    barrel.hp = 1;
+    world.tick();
+    expect(c.player.openChest).toBe(-1);
+    expect(views().at(-1)).toMatchObject({ slots: [] });
+
+    // Someone else's F at your chest does not open it.
+    raider.player.materials.fill(0);
+    raider.player.x = chest.x - 75;
+    raider.player.y = chest.y;
+    raider.conn.pendingLead = true;
+    world.tick();
+    expect(raider.player.openChest).toBe(-1);
+
+    // Breaking it pays the raider half of every slot: (300 + 100) / 2 wood, 100 / 2 stone.
+    chest.hp = 1;
     raider.player.primary = WeaponId.Sword;
     use(world, raider, 255, 0);
-    expect(world.structures.has(barrel.id)).toBe(false);
-    expect(raider.player.materials[Material.Wood] + raider.player.materials[Material.Stone]).toBe(250);
+    expect(world.structures.has(chest.id)).toBe(false);
+    expect(raider.player.materials[Material.Wood]).toBe(200);
+    expect(raider.player.materials[Material.Stone]).toBe(50);
   });
 
   it("iron wall segments need a working workbench nearby", () => {

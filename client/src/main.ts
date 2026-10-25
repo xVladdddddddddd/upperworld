@@ -4,15 +4,16 @@
 // runs once per monitor frame via requestAnimationFrame.
 
 import {
-  DT_MS, ITEMS, ItemGroup, RESOURCES, ServerMsg, isStructureKind,
+  DT_MS, ITEMS, ItemGroup, NO_STATIC, RESOURCES, ServerMsg, isStructureKind,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
+import { ChestPanel } from "./chest.ts";
 import { Hud } from "./hud.ts";
 import { Input } from "./input.ts";
 import { Network } from "./net.ts";
 import { Renderer } from "./render/renderer.ts";
 import { segmentPicker } from "./render/settlement.ts";
-import { GameState } from "./state.ts";
+import { GameState, makeRoom } from "./state.ts";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const state = new GameState();
@@ -20,6 +21,7 @@ const net = new Network();
 const input = new Input(canvas);
 const hud = new Hud();
 const renderer = new Renderer(canvas);
+const chest = new ChestPanel();
 
 hud.onPlay = (name, skin) => net.join(name, skin);
 hud.onSelect = (item) => net.selectItem(item);
@@ -51,11 +53,15 @@ input.onFood = () => {
 };
 input.onAutoAttackChange = (on) => hud.setAutoAttack(on);
 input.onLockAimChange = (on) => hud.setLockAim(on);
-input.onLead = () => net.lead();
+// F at your chest opens it; F again (or Escape) closes it.
+input.onLead = () => (chest.isOpen ? chest.close() : net.lead());
+input.onEscape = () => chest.close();
+chest.onAction = (action, index, amount) => net.chest(action, index, amount);
 
 net.onOpen = () => hud.setConnected(true);
 net.onClose = () => {
   state.reset();
+  chest.show({ id: NO_STATIC, slots: [] });
   input.enabled = false;
   hud.setConnected(false);
   hud.showMenu("Disconnected from the server. Reconnecting…");
@@ -83,6 +89,7 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Stats:
       state.stats = msg;
       hud.updateStats(msg);
+      chest.setMaterials(msg.materials);
       break;
     case ServerMsg.StaticHit: {
       const s = state.statics.get(msg.id);
@@ -108,10 +115,13 @@ function handleMessage(msg: ServerMessage): void {
       state.onProjectileRemove(msg.id, msg.traveled);
       break;
     case ServerMsg.RoomAdd:
-      state.rooms.set(msg.id, { id: msg.id, ownerId: msg.ownerId, roofed: msg.roofed, points: msg.points });
+      state.rooms.set(msg.id, makeRoom(msg.id, msg.ownerId, msg.roofed, msg.points));
       break;
     case ServerMsg.RoomRemove:
       state.rooms.delete(msg.id);
+      break;
+    case ServerMsg.Chest:
+      chest.show(msg);
       break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);
@@ -124,6 +134,7 @@ function handleMessage(msg: ServerMessage): void {
       hud.setAutoAttack(false);
       hud.setLockAim(false);
       hud.hideUpgrades();
+      chest.close();
       hud.showMenu(msg.killer ? `You were killed by ${msg.killer}` : "You died");
       break;
     case ServerMsg.Leaderboard:
@@ -159,4 +170,4 @@ requestAnimationFrame(frame);
 
 // In development, expose the state for poking at in the browser console
 // (try `__game.state.statics.size`). Vite strips this from production builds.
-if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net };
+if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net, chest };

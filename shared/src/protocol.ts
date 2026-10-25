@@ -20,7 +20,12 @@ export const ClientMsg = {
   ChooseUpgrade: 5,
   /** F: put the nearest friendly animal on a lead, or let go of it. */
   Lead: 6,
+  /** Store in, take from, or close the chest you have open (ChestAction). */
+  Chest: 7,
 } as const;
+
+/** What a ClientMsg.Chest does. */
+export const ChestAction = { Close: 0, Store: 1, Take: 2 } as const;
 
 export const ServerMsg = {
   Welcome: 1,
@@ -44,6 +49,8 @@ export const ServerMsg = {
   /** Settlement rooms are few and change rarely, so every client hears about every one. */
   RoomAdd: 12,
   RoomRemove: 13,
+  /** The chest you have open and what is in it, sent on open and on every change. */
+  Chest: 14,
 } as const;
 
 /** Bits of Input.move. */
@@ -69,6 +76,8 @@ export interface SelectItemMsg { item: number }
 export interface ChooseUpgradeMsg { item: number }
 /** A segment item, and the static ids of the two nodes it joins. */
 export interface PlaceSegmentMsg { item: number; a: number; b: number }
+/** Store: `index` is the Material and `amount` how much. Take: `index` is the slot. */
+export interface ChestMsg { action: number; index: number; amount: number }
 
 export type ClientMessage =
   | ({ type: typeof ClientMsg.Join } & JoinMsg)
@@ -76,7 +85,8 @@ export type ClientMessage =
   | ({ type: typeof ClientMsg.SelectItem } & SelectItemMsg)
   | ({ type: typeof ClientMsg.ChooseUpgrade } & ChooseUpgradeMsg)
   | { type: typeof ClientMsg.Lead }
-  | ({ type: typeof ClientMsg.PlaceSegment } & PlaceSegmentMsg);
+  | ({ type: typeof ClientMsg.PlaceSegment } & PlaceSegmentMsg)
+  | ({ type: typeof ClientMsg.Chest } & ChestMsg);
 
 export function encodeJoin(w: BinaryWriter, m: JoinMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Join).string(m.name.slice(0, MAX_NAME_LENGTH)).u8(m.skin).finish();
@@ -96,6 +106,10 @@ export function encodeLead(w: BinaryWriter): Uint8Array {
 
 export function encodePlaceSegment(w: BinaryWriter, m: PlaceSegmentMsg): Uint8Array {
   return w.reset().u8(ClientMsg.PlaceSegment).u8(m.item).u16(m.a).u16(m.b).finish();
+}
+
+export function encodeChest(w: BinaryWriter, m: ChestMsg): Uint8Array {
+  return w.reset().u8(ClientMsg.Chest).u8(m.action).u8(m.index).u16(m.amount).finish();
 }
 
 export function encodeChooseUpgrade(w: BinaryWriter, m: ChooseUpgradeMsg): Uint8Array {
@@ -119,6 +133,8 @@ export function decodeClientMessage(data: Uint8Array): ClientMessage {
       return { type };
     case ClientMsg.PlaceSegment:
       return { type, item: r.u8(), a: r.u16(), b: r.u16() };
+    case ClientMsg.Chest:
+      return { type, action: r.u8(), index: r.u8(), amount: r.u16() };
     default:
       throw new RangeError(`unknown client message ${type}`);
   }
@@ -213,6 +229,14 @@ export interface RoomAddMsg {
   /** Corners, flat [x0, y0, x1, y1, ...]. */
   points: number[];
 }
+/** One chest slot: a Material, or EMPTY_SLOT. */
+export interface ChestSlot { material: number; amount: number }
+export const EMPTY_SLOT = 255;
+export interface ChestViewMsg {
+  /** The open chest's static id, or NO_STATIC when it closed. */
+  id: number;
+  slots: readonly ChestSlot[];
+}
 
 export type ServerMessage =
   | ({ type: typeof ServerMsg.Welcome } & WelcomeMsg)
@@ -227,7 +251,8 @@ export type ServerMessage =
   | ({ type: typeof ServerMsg.ProjectileAdd } & ProjectileAddMsg)
   | ({ type: typeof ServerMsg.ProjectileRemove } & ProjectileRemoveMsg)
   | ({ type: typeof ServerMsg.RoomAdd } & RoomAddMsg)
-  | { type: typeof ServerMsg.RoomRemove; id: number };
+  | { type: typeof ServerMsg.RoomRemove; id: number }
+  | ({ type: typeof ServerMsg.Chest } & ChestViewMsg);
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Welcome).u16(m.playerId).u16(m.mapSize).u8(m.tickRate).finish();
@@ -332,6 +357,12 @@ export function encodeRoomRemove(w: BinaryWriter, id: number): Uint8Array {
   return w.reset().u8(ServerMsg.RoomRemove).u16(id).finish();
 }
 
+export function encodeChestView(w: BinaryWriter, m: ChestViewMsg): Uint8Array {
+  w.reset().u8(ServerMsg.Chest).u16(m.id).u8(m.slots.length);
+  for (const sl of m.slots) w.u8(sl.material).u16(sl.amount);
+  return w.finish();
+}
+
 export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessage {
   const r = new BinaryReader(data);
   const type = r.u8();
@@ -414,6 +445,12 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
     }
     case ServerMsg.RoomRemove:
       return { type, id: r.u16() };
+    case ServerMsg.Chest: {
+      const id = r.u16();
+      const slots: ChestSlot[] = [];
+      for (let n = r.u8(); n > 0; n--) slots.push({ material: r.u8(), amount: r.u16() });
+      return { type, id, slots };
+    }
     default:
       throw new RangeError(`unknown server message ${type}`);
   }

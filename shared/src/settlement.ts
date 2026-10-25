@@ -9,12 +9,12 @@
 
 import { ITEMS, ItemGroup, SegmentKind, type ItemDef } from "./data/items.ts";
 
-/** Two nodes can be joined when their edges are at most this far apart: 3 post widths, as in the doc. */
-export const MAX_SEGMENT_GAP = 3 * 2 * 22;
+/** Two nodes can be joined when their edges are at most this far apart: 5 post widths (the doc said 3; Vlad wanted longer walls). */
+export const MAX_SEGMENT_GAP = 5 * 2 * 22;
 /** You must stand this close to a segment (edge to edge) to build it. */
 export const SEGMENT_BUILD_REACH = 300;
-/** Bigger loops are not rooms, so nobody roofs over half the map (about 4 x 4 posts). */
-export const MAX_ROOM_AREA = 550 * 550;
+/** Bigger loops are not rooms, so nobody roofs over half the map (about 4 x 4 posts at the longest gap). */
+export const MAX_ROOM_AREA = 800 * 800;
 
 /** True if `def` belongs to the settlement add-on and this player has unlocked it. */
 export function settlementUnlocked(def: ItemDef, age: number, items: readonly number[]): boolean {

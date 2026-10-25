@@ -5,8 +5,9 @@
 import {
   BASE_MAX_XP, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
   PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WEAPONS, WeaponId,
-  closestOnSegment, type AnimalKindT, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
+  closestOnSegment, type AnimalKindT, type ChestSlot, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
+import { emptySlots } from "./chest.ts";
 
 /**
  * Anything that never moves and lives in the static grid: resource nodes and
@@ -83,10 +84,10 @@ export class Structure implements StaticEntity {
   readonly seg: SegmentEnds | null;
   /** Furniture: the closed room it stands in (0 = none, so it does nothing). */
   roomId = 0;
-  /** The last player who damaged it (a broken barrel pays them). */
+  /** The last player who damaged it (a broken chest pays them). */
   lastHitBy = 0;
-  /** Barrels: what they hold, by Material. */
-  readonly stored: number[] | null;
+  /** Chests: what each slot holds. */
+  readonly slots: ChestSlot[] | null;
   hp: number;
   /** A pit trap becomes visible to everyone once it has caught someone. */
   revealed = false;
@@ -116,7 +117,7 @@ export class Structure implements StaticEntity {
       this.radius = this.size * (this.def.colliderScale ?? 1);
     }
     this.hp = this.def.hp ?? 0;
-    this.stored = this.def.storage ? new Array<number>(MATERIAL_COUNT).fill(0) : null;
+    this.slots = this.def.chest ? emptySlots(this.def) : null;
   }
 
   /** Radius of the circle that holds the whole shape, for the spatial grid. */
@@ -137,6 +138,8 @@ export class Player {
   vx = 0;
   vy = 0;
   /** A boost pad's launch: velocity on top of walking that fades by BOOST_DECAY each tick. */
+  /** Static id of the chest this player has open, or -1. */
+  openChest = -1;
   boostX = 0;
   boostY = 0;
   angle = 0;
