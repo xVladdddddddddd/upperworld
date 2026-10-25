@@ -15,6 +15,8 @@ const HAND_DIST = PLAYER_RADIUS;
 /** Moomoo's melee swing: turn this far left, fast (the first quarter), then back slowly. */
 const SWING_ANGLE = Math.PI / 2;
 const SWING_OUT = 0.25;
+/** Moomoo holds melee weapons at a slant: turned this far outward (away from the body) from straight ahead. */
+const WEAPON_TILT = Math.PI / 7;
 
 function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string, lineWidth: number): void {
   ctx.beginPath();
@@ -82,12 +84,13 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, p: RenderPlayer, rende
     circle(ctx, bowX, -6, HAND_RADIUS, skin, 5.5);
     circle(ctx, bowX - 10 - pull * 16, 8, HAND_RADIUS, skin, 5.5);
   } else {
-    // Moomoo style: hands at 45 degrees either side, the weapon pointing
-    // straight ahead from the right hand, drawn under the hands.
+    // Moomoo style: hands at 45 degrees either side, the weapon held
+    // diagonally out from the right hand, drawn under the hands.
     const hx = HAND_DIST * Math.cos(HAND_SPREAD);
     const hy = HAND_DIST * Math.sin(HAND_SPREAD);
     ctx.save();
     ctx.translate(hx, hy);
+    ctx.rotate(WEAPON_TILT);
     drawWeapon(ctx, weapon, 0, p.weaponSkin);
     ctx.restore();
     circle(ctx, hx, hy, HAND_RADIUS, skin, 5.5);
