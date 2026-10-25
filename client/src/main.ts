@@ -19,6 +19,7 @@ const renderer = new Renderer(canvas);
 
 hud.onPlay = (name, skin) => net.join(name, skin);
 hud.onSelect = input.onSelect = (item) => net.selectItem(item);
+input.onAutoAttackChange = (on) => hud.setAutoAttack(on);
 
 net.onOpen = () => hud.setConnected(true);
 net.onClose = () => {
@@ -65,6 +66,8 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Died:
       state.alive = false;
       input.enabled = false;
+      input.autoAttack = false;
+      hud.setAutoAttack(false);
       hud.showMenu(msg.killer ? `You were killed by ${msg.killer}` : "You died");
       break;
     case ServerMsg.Leaderboard:

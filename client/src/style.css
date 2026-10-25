@@ -110,6 +110,12 @@ html, body {
   transform: translateX(-50%);
   display: flex; flex-direction: column; align-items: center; gap: 8px;
 }
+#auto-attack {
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 15px;
+}
 #hotbar { display: flex; gap: 8px; pointer-events: auto; }
 .slot {
   width: 66px; height: 66px;

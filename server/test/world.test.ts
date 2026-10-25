@@ -133,3 +133,29 @@ describe("World", () => {
     expect(new Set(removes())).toEqual(new Set(seen));
   });
 });
+
+describe("auto attack (E)", () => {
+  it("keeps swinging with a weapon without the button held", () => {
+    const world = new World();
+    const { conn, player } = connect(world);
+    const tree = firstOf(world, ResourceKind.Tree);
+    conn.input = { move: 0, aim: standNextTo(player, tree), buttons: Button.AutoAttack };
+    for (let i = 0; i < TICK_RATE; i++) world.tick();
+    expect(player.materials[Material.Wood]).toBe(4);
+  });
+
+  it("never eats or swings while holding food", () => {
+    const world = new World();
+    const { conn, player } = connect(world);
+    const tree = firstOf(world, ResourceKind.Tree);
+    player.hp = 50;
+    player.materials[Material.Food] = 100;
+    conn.pendingSelect = HeldItem.Apple;
+    conn.input = { move: 0, aim: standNextTo(player, tree), buttons: Button.AutoAttack };
+    for (let i = 0; i < TICK_RATE; i++) world.tick();
+    expect(player.hp).toBe(50);
+    expect(player.materials[Material.Food]).toBe(100);
+    expect(player.materials[Material.Wood]).toBe(0);
+    expect(player.held).toBe(HeldItem.Apple);
+  });
+});

@@ -29,7 +29,11 @@ export const ServerMsg = {
 /** Bits of Input.move. */
 export const Move = { Up: 1, Down: 2, Left: 4, Right: 8 } as const;
 /** Bits of Input.buttons. */
-export const Button = { Attack: 1 } as const;
+/**
+ * Bits of Input.buttons. AutoAttack is moomoo's E toggle: the server swings for
+ * you while it is on, but only with a weapon in hand (never food or buildings).
+ */
+export const Button = { Attack: 1, AutoAttack: 2 } as const;
 /** Bits of a player's snapshot flags. */
 export const PlayerFlag = { Swing: 1 } as const;
 
