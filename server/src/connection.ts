@@ -8,6 +8,15 @@ import type { Player } from "./entities.ts";
 
 export class Connection {
   player: Player | null = null;
+  /** A map NPC (npc.ts) rather than a browser tab. */
+  isNpc = false;
+  /** A bot (bots/) that plays like a person: on the leaderboard, but not a real player. */
+  isBot = false;
+
+  /** Driven by the server itself, so nobody is watching its screen. */
+  get headless(): boolean {
+    return this.isNpc || this.isBot;
+  }
 
   /** Set when the client asked to spawn; consumed next tick. */
   pendingJoin: JoinMsg | null = null;

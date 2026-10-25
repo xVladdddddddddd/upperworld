@@ -72,6 +72,8 @@ export const ServerMsg = {
   Allies: 18,
   /** The hats you own and the one you wear, sent when either changes. */
   Hats: 19,
+  /** Sent once on connect: the map's coastline (empty for moomoo's square map). */
+  MapInfo: 20,
 } as const;
 
 /** Bits of Input.move. */
@@ -311,6 +313,7 @@ export type ServerMessage =
   | ({ type: typeof ServerMsg.TribeRequest } & TribeRequestMsg)
   | ({ type: typeof ServerMsg.Chat } & ChatMsg)
   | { type: typeof ServerMsg.Allies; points: number[] }
+  | ({ type: typeof ServerMsg.MapInfo } & MapInfoMsg)
   | ({ type: typeof ServerMsg.Hats } & HatsMsg);
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
@@ -440,6 +443,15 @@ export function encodeChatLine(w: BinaryWriter, m: ChatMsg): Uint8Array {
 }
 
 /** Tribe members' positions, flat [x0, y0, x1, y1, ...]. */
+/** `coast` is a flat [x0, y0, x1, y1, ...] polygon; empty means no sea. */
+export interface MapInfoMsg { coast: number[] }
+
+export function encodeMapInfo(w: BinaryWriter, m: MapInfoMsg): Uint8Array {
+  w.reset().u8(ServerMsg.MapInfo).u16(m.coast.length / 2);
+  for (const v of m.coast) w.u16(pos(v));
+  return w.finish();
+}
+
 export function encodeAllies(w: BinaryWriter, points: readonly number[]): Uint8Array {
   w.reset().u8(ServerMsg.Allies).u8(points.length / 2);
   for (const v of points) w.u16(pos(v));
@@ -564,6 +576,11 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       const points: number[] = [];
       for (let n = r.u8() * 2; n > 0; n--) points.push(r.u16());
       return { type, points };
+    }
+    case ServerMsg.MapInfo: {
+      const coast: number[] = [];
+      for (let n = r.u16() * 2; n > 0; n--) coast.push(r.u16());
+      return { type, coast };
     }
     default:
       throw new RangeError(`unknown server message ${type}`);

@@ -7,6 +7,7 @@ import {
   type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
 import { GROUND_COLORS } from "./render/colors.ts";
+import { drawSea } from "./render/coast.ts";
 import { itemIconUrl } from "./render/items.ts";
 import { weaponIconUrl } from "./render/weapons.ts";
 
@@ -52,7 +53,7 @@ export class Hud {
   slots: number[] = [];
   private itemsKey = "";
   private readonly minimap = $<HTMLCanvasElement>("minimap");
-  private readonly minimapBg: HTMLCanvasElement;
+  private minimapBg: HTMLCanvasElement;
   private skin = 0;
 
   onPlay: (name: string, skin: number) => void = () => {};
@@ -322,8 +323,13 @@ export class Hud {
     );
   }
 
-  /** The biome bands never change, so draw them once and copy them each frame. */
-  private drawMinimapBackground(): HTMLCanvasElement {
+  /** A custom map's coastline: redraw the minimap with its sea. */
+  setCoast(coast: readonly number[]): void {
+    this.minimapBg = this.drawMinimapBackground(coast);
+  }
+
+  /** The biome bands (and sea) never change, so draw them once and copy them each frame. */
+  private drawMinimapBackground(coast: readonly number[] = []): HTMLCanvasElement {
     const c = document.createElement("canvas");
     c.width = this.minimap.width;
     c.height = this.minimap.height;
@@ -333,6 +339,9 @@ export class Hud {
       ctx.fillStyle = GROUND_COLORS[b];
       ctx.fillRect(0, py, c.width, 1);
     }
+    const s = c.width / MAP_SIZE;
+    ctx.scale(s, s);
+    drawSea(ctx, coast, 0, 0, MAP_SIZE, MAP_SIZE, 300);
     return c;
   }
 

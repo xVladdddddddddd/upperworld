@@ -12,3 +12,5 @@ export * from "./data/skins.ts";
 export * from "./data/hats.ts";
 export * from "./placement.ts";
 export * from "./settlement.ts";
+export * from "./map/types.ts";
+export * from "./map/helpers.ts";

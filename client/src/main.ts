@@ -164,6 +164,10 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Allies:
       state.allies = msg.points;
       break;
+    case ServerMsg.MapInfo:
+      state.coast = msg.coast;
+      hud.setCoast(msg.coast);
+      break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);
       break;

@@ -7,6 +7,13 @@ export default defineConfig({
     // browser can always connect to "/ws" on whatever host served the page.
     proxy: {
       "/ws": { target: "ws://localhost:8081", ws: true },
+      // The map preview page reads the map from the game server.
+      "/map.json": "http://localhost:8081",
+    },
+  },
+  build: {
+    rollupOptions: {
+      input: { main: "index.html", preview: "preview.html" },
     },
   },
 });

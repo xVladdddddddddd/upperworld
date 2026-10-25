@@ -2,15 +2,16 @@
 // endpoint at /ws for the game. In development Vite serves the client instead
 // and forwards /ws here (see client/vite.config.ts).
 
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { ClientMsg, decodeClientMessage } from "@upperworld/shared";
+import { ClientMsg, TICK_RATE, decodeClientMessage, type MapDef } from "@upperworld/shared";
 import { Connection } from "./connection.ts";
 import { startLoop } from "./loop.ts";
 import { World } from "./world.ts";
+import { mapPreview } from "./mappreview.ts";
 
 const PORT = Number(process.env.PORT ?? 8081);
 /** Moomoo servers held about 40 to 50 players; more than this are turned away. */
@@ -18,6 +19,7 @@ const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 50);
 /** How often to ping each socket; one that doesn't answer by the next ping is dropped. */
 const HEARTBEAT_MS = 30_000;
 const CLIENT_DIR = resolve(fileURLToPath(import.meta.url), "../../../client/dist");
+const MAPS_DIR = resolve(fileURLToPath(import.meta.url), "../../../maps");
 
 /** Anti-flood: more messages than this in one second gets the client kicked. */
 const MAX_MESSAGES_PER_SECOND = 60;
@@ -40,7 +42,12 @@ const http = createServer((req, res) => {
   // For uptime monitors and hosting health checks.
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ ok: true, players: world.players.size, connections: world.connections.size, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
+      .end(JSON.stringify({ ok: true, players: humans(), bots: world.bots?.list.length ?? 0, map: map?.name ?? null, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
+    return;
+  }
+  // The map preview page (preview.html) draws whatever this returns.
+  if (req.url === "/map.json") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-cache" }).end(JSON.stringify(mapPreview(world)));
     return;
   }
   let file: string;
@@ -71,14 +78,56 @@ const http = createServer((req, res) => {
 
 // `--sandbox` (npm run dev:sandbox) starts a testing server; see WorldOptions.
 const sandbox = process.argv.includes("--sandbox");
-const world = new World({ sandbox });
+const arg = (flag: string) => {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
+
+// `--bots 20` (or BOTS=20) keeps 20 bots on the server (bots/). Before opening,
+// the server plays `--warmup` minutes on its own (default 20), so you join a
+// server that has been running for a while. `--roles pvp=0,raider=0` changes
+// the mix of bots.
+const botCount = Number(arg("--bots") ?? process.env.BOTS ?? 0);
+const warmupMinutes = botCount > 0 ? Number(arg("--warmup") ?? process.env.WARMUP ?? 20) : 0;
+const roleMix = Object.fromEntries((arg("--roles") ?? process.env.BOT_ROLES ?? "").split(",").filter(Boolean)
+  .map((kv) => kv.split("=")).map(([k, v]) => [k.trim(), Number(v)]));
+
+// `--map island` (or MAP=island) plays maps/island.ts instead of moomoo's map.
+const mapName = arg("--map") ?? process.env.MAP;
+let map: MapDef | undefined;
+if (mapName) {
+  const file = resolve(MAPS_DIR, `${mapName}.ts`);
+  if (!existsSync(file)) {
+    const known = readdirSync(MAPS_DIR).filter((f) => f.endsWith(".ts")).map((f) => f.slice(0, -3));
+    console.error(`No map called "${mapName}". Maps in maps/: ${known.join(", ")}`);
+    process.exit(1);
+  }
+  map = (await import(pathToFileURL(file).href)).default as MapDef;
+}
+const world = new World({
+  sandbox, map,
+  bots: botCount > 0 ? {
+    count: botCount, staggerTicks: Math.round(warmupMinutes * 60 * TICK_RATE * 0.9), roles: roleMix,
+    // A different crowd every time the server starts.
+    seed: Date.now() >>> 0,
+  } : undefined,
+});
+if (warmupMinutes > 0) {
+  console.log(`warming up: ${botCount} bots play ${warmupMinutes} minutes before the server opens...`);
+  const start = Date.now();
+  for (let i = 0; i < warmupMinutes * 60 * TICK_RATE; i++) world.tick();
+  const ages = [...world.players.values()].filter((p) => !p.npc).map((p) => p.age).sort((a, b) => b - a);
+  console.log(`warmed up in ${((Date.now() - start) / 1000).toFixed(1)}s: ${ages.length} playing, ages ${ages.join(" ")}`);
+}
+/** Real people connected (map NPCs and bots are connections too, but don't count). */
+const humans = () => [...world.connections].filter((c) => !c.headless).length;
 const wss = new WebSocketServer({ server: http, path: "/ws", maxPayload: 1024 });
 
 /** Sockets that answered the last ping; see the heartbeat below. */
 const alive = new WeakSet<WebSocket>();
 
 wss.on("connection", (ws: WebSocket) => {
-  if (world.connections.size >= MAX_PLAYERS) {
+  if (humans() >= MAX_PLAYERS) {
     ws.close(1013, "server full");
     return;
   }
@@ -171,7 +220,10 @@ const heartbeat = setInterval(() => {
 
 startLoop(() => world.tick());
 http.listen(PORT, () => {
-  console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources${sandbox ? ", sandbox mode" : ""})`);
+  const extra = [
+    sandbox ? "sandbox mode" : "", map ? `map "${map.name}", ${map.npcs?.length ?? 0} NPCs` : "", botCount ? `${botCount} bots` : "",
+  ].filter(Boolean).join(", ");
+  console.log(`upperworld server on http://localhost:${PORT} (${world.resources.length} resources${extra ? ", " + extra : ""})`);
 });
 
 // Hosts stop a server with SIGTERM: close sockets cleanly, then exit.
