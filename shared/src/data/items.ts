@@ -105,7 +105,7 @@ export interface ItemDef {
   readonly gathers?: MaterialId;
   /** Enemies that step in are stuck until it breaks; hidden from enemies. */
   readonly trap?: boolean;
-  /** Speed added in the pad's direction, units per second. */
+  /** Launch speed in the pad's direction, units per second (moomoo's 1.5 per ms); it fades out over about half a second. */
   readonly boost?: number;
   /** Health per second while standing on it. */
   readonly healPerSecond?: number;
@@ -157,7 +157,7 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Sapling", description: "Gives wood when hit", group: ItemGroup.Sapling, age: 5, cost: c([W, 150]), scale: 70, colliderScale: 0.5, hp: 0, gathers: W },
 
   { name: "Pit trap", description: "Traps enemies in place; hidden from them", group: ItemGroup.Trap, age: 4, cost: c([W, 30], [S, 30]), scale: 50, colliderScale: 0, hp: 500, trap: true },
-  { name: "Boost pad", description: "Launches you forward", group: ItemGroup.Booster, age: 4, cost: c([W, 5], [S, 20]), scale: 45, colliderScale: 0, hp: 150, boost: 900 },
+  { name: "Boost pad", description: "Launches you forward", group: ItemGroup.Booster, age: 4, cost: c([W, 5], [S, 20]), scale: 45, colliderScale: 0, hp: 150, boost: 1500 },
 
   { name: "Healing pad", description: "Heals 15 health per second while you stand on it", group: ItemGroup.HealPad, age: 7, cost: c([W, 30], [F, 10]), scale: 45, colliderScale: 0, hp: 400, healPerSecond: 15 },
   { name: "Blocker", description: "Enemies cannot build near it", group: ItemGroup.Blocker, age: 7, cost: c([W, 30], [S, 25]), scale: 45, colliderScale: 0, hp: 400, blockRadius: 300 },

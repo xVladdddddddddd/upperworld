@@ -86,6 +86,9 @@ export class Player {
   y = 0;
   vx = 0;
   vy = 0;
+  /** A boost pad's launch: velocity on top of walking that fades by BOOST_DECAY each tick. */
+  boostX = 0;
+  boostY = 0;
   angle = 0;
 
   // Latest input, copied from the connection at the start of each tick

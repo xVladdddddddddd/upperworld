@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  ANIMALS, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, ServerMsg, TICK_RATE,
+  ANIMALS, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, SNOW_END, ServerMsg, TICK_RATE,
   WeaponId, biomeAt, decodeClientMessage, encodeLead, BinaryWriter,
 } from "@upperworld/shared";
 import { AnimalState } from "../src/entities.ts";
@@ -32,6 +32,17 @@ describe("spawning", () => {
       expect(biome).toBe(ANIMALS[a.kind].biome);
     }
     ANIMALS.forEach((def, kind) => expect(counts.get(kind)).toBe(def.count));
+  });
+
+  it("animals are not fenced into their biome: a cow can wander into the snow", () => {
+    const world = new World({ animals: false });
+    const cow = world.spawnAnimal(AnimalKind.Cow, 3000, SNOW_END + 60);
+    cow.state = AnimalState.Wander;
+    cow.moving = true;
+    cow.angle = -Math.PI / 2; // north
+    cow.timer = 1000;
+    run(world, 3 * TICK_RATE);
+    expect(cow.y).toBeLessThan(SNOW_END);
   });
 
   it("can be switched off", () => {

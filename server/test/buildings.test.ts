@@ -198,6 +198,19 @@ describe("pit traps", () => {
 });
 
 describe("blockers and mines", () => {
+  it("a boost pad launches you as soon as you touch its edge", () => {
+    const { world, clients: [c] } = setup();
+    c.player.items.push(ItemId.BoostPad);
+    build(world, c, ItemId.BoostPad, 0); // points +x
+    const pad = [...world.structures.values()][0];
+    // Stand just touching its left edge.
+    c.player.x = pad.x - pad.size - PLAYER_RADIUS + 5;
+    c.player.y = pad.y;
+    const x0 = c.player.x;
+    for (let i = 0; i < TICK_RATE; i++) world.tick();
+    expect(c.player.x - x0).toBeGreaterThan(400);
+  });
+
   it("an enemy blocker stops you building nearby", () => {
     const { world, clients: [owner, enemy] } = setup(["owner", "enemy"]);
     owner.player.items.push(ItemId.Blocker);
