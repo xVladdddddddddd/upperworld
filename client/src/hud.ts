@@ -2,11 +2,16 @@
 // HTML is easier than canvas for text and buttons, and the browser lays it out.
 
 import {
-  HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, SKIN_COLORS, biomeAt,
-  type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
+  GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON, SKIN_COLORS,
+  WEAPONS, biomeAt, classCard, isBuilding, isClassCard,
+  type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
 import { GROUND_COLORS } from "./render/colors.ts";
 import { itemIconUrl } from "./render/items.ts";
+import { weaponIconUrl } from "./render/weapons.ts";
+
+const costText = (cost: readonly Cost[]) =>
+  cost.map((c) => `${c.amount}${MATERIAL_NAMES[c.material][0].toLowerCase()}`).join(" ");
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -25,11 +30,20 @@ export class Hud {
   private readonly leaderboardList = $("leaderboard-list");
   private readonly hotbar = $("hotbar");
   private readonly autoAttack = $("auto-attack");
+  private readonly lockAim = $("lock-aim");
+  private readonly tooltip = $("tooltip");
+  /** The hotbar slot under the mouse, so its tooltip can refresh when counts change. */
+  private hovered: number | null = null;
+  private stats: StatsMsg | null = null;
   private readonly upgrades = $("upgrades");
   private readonly noticeEl = $("notice");
   private noticeTimer = 0;
-  /** Items in hotbar order (sorted by group), so number keys map to the same slots you see. */
-  hotbarItems: number[] = [];
+  /**
+   * What each hotbar slot selects, in the order drawn: HELD_WEAPON, then
+   * HELD_SECONDARY if you have a bow, then items sorted by group. Number keys
+   * index this, so they always match what you see.
+   */
+  slots: number[] = [];
   private itemsKey = "";
   private readonly minimap = $<HTMLCanvasElement>("minimap");
   private readonly minimapBg: HTMLCanvasElement;
@@ -97,32 +111,85 @@ export class Hud {
     this.nameInput.blur();
   }
 
-  /** Rebuilds the hotbar when the owned items change: weapon first, then items by group. */
-  private setItems(items: number[]): void {
-    const key = items.join(",");
+  /** The weapon a slot value stands for, or null for an item. */
+  private slotWeapon(slot: number, s: StatsMsg): number | null {
+    if (slot === HELD_WEAPON) return s.primary;
+    if (slot === HELD_SECONDARY) return s.secondary;
+    return null;
+  }
+
+  /** Rebuilds the hotbar when your weapons or items change. */
+  private setItems(s: StatsMsg): void {
+    const key = `${s.primary},${s.secondary};${s.items.join(",")}`;
     if (key === this.itemsKey) return;
     this.itemsKey = key;
-    this.hotbarItems = [...items].sort((a, b) => ITEMS[a].group - ITEMS[b].group);
-    const slots = [HELD_WEAPON, ...this.hotbarItems].map((item, i) => {
+    this.slots = [
+      HELD_WEAPON,
+      ...(s.secondary !== NO_WEAPON ? [HELD_SECONDARY] : []),
+      ...[...s.items].sort((a, b) => ITEMS[a].group - ITEMS[b].group),
+    ];
+    const els = this.slots.map((slot, i) => {
       const el = document.createElement("div");
       el.className = "slot";
-      el.dataset.item = String(item);
-      el.title = item === HELD_WEAPON ? "Fists" : `${ITEMS[item].name}: ${ITEMS[item].description}`;
+      el.dataset.item = String(slot);
       const keyEl = document.createElement("span");
       keyEl.className = "key";
       keyEl.textContent = String(i + 1);
-      const icon = item === HELD_WEAPON ? Object.assign(document.createElement("span"), { className: "icon", textContent: "✊" })
-        : Object.assign(document.createElement("img"), { className: "icon", src: itemIconUrl(item), alt: "" });
+      const weapon = this.slotWeapon(slot, s);
+      const icon = Object.assign(document.createElement("img"), {
+        className: "icon", alt: "", src: weapon !== null ? weaponIconUrl(weapon) : itemIconUrl(slot),
+      });
       const label = document.createElement("span");
       label.className = "cost";
-      label.textContent = item === HELD_WEAPON ? "Fists"
-        : ITEMS[item].cost.map((c) => `${c.amount}${MATERIAL_NAMES[c.material][0].toLowerCase()}`).join(" ");
+      label.textContent = weapon !== null ? (costText(WEAPONS[weapon].cost) || WEAPONS[weapon].name) : costText(ITEMS[slot].cost);
       el.append(keyEl, icon, label);
-      el.onclick = () => this.onSelect(item);
+      el.onclick = () => this.onSelect(slot);
+      el.onmouseenter = () => {
+        this.hovered = slot;
+        this.renderTooltip();
+      };
+      el.onmouseleave = () => {
+        this.hovered = null;
+        this.renderTooltip();
+      };
       return el;
     });
-    this.hotbar.replaceChildren(...slots);
+    this.hotbar.replaceChildren(...els);
+    if (this.hovered !== null && !this.slots.includes(this.hovered)) this.hovered = null;
     this.updateHeld(this.held);
+  }
+
+  /** Name, description, and for buildings how many you have out of the limit. */
+  private renderTooltip(): void {
+    const s = this.stats;
+    if (this.hovered === null || !s) {
+      this.tooltip.classList.add("hidden");
+      return;
+    }
+    const slot = this.hovered;
+    const weapon = this.slotWeapon(slot, s);
+    const lines: HTMLElement[] = [];
+    const line = (cls: string, text: string) => {
+      const el = Object.assign(document.createElement("div"), { className: cls, textContent: text });
+      lines.push(el);
+      return el;
+    };
+    if (weapon !== null) {
+      const w = WEAPONS[weapon];
+      line("tip-name", w.name);
+      line("tip-desc", `${w.damage} damage` + (w.cost.length ? `, ${costText(w.cost)} per shot` : `, mines tier ${w.toolTier}`));
+    } else {
+      const def = ITEMS[slot];
+      line("tip-name", def.name);
+      line("tip-desc", def.description);
+      if (isBuilding(def)) {
+        const placed = s.placed[def.group] ?? 0;
+        const limit = GROUP_LIMITS[def.group];
+        line("tip-count" + (placed >= limit ? " full" : ""), `Placed ${placed} / ${limit}`);
+      }
+    }
+    this.tooltip.replaceChildren(...lines);
+    this.tooltip.classList.remove("hidden");
   }
 
   private held = HELD_WEAPON;
@@ -137,10 +204,13 @@ export class Hud {
     // Cards are always for one age at a time; later ages queue behind it.
     title.textContent = `Choose an upgrade`;
     const cards = u.options.map((item) => {
-      const def = ITEMS[item];
+      // A card is either an item or a step on the class tree, which always hands you a weapon.
+      const cc = isClassCard(item) ? classCard(item) : undefined;
+      const def = cc ?? ITEMS[item];
       const card = document.createElement("button");
-      card.className = "card";
-      const img = Object.assign(document.createElement("img"), { src: itemIconUrl(item), alt: "" });
+      card.className = cc ? "card class-card" : "card";
+      const src = cc ? weaponIconUrl((cc.primary ?? cc.secondary)!) : itemIconUrl(item);
+      const img = Object.assign(document.createElement("img"), { src, alt: "" });
       const name = Object.assign(document.createElement("div"), { className: "card-name", textContent: def.name });
       const desc = Object.assign(document.createElement("div"), { className: "card-desc", textContent: def.description });
       card.append(img, name, desc);
@@ -166,7 +236,9 @@ export class Hud {
   }
 
   updateStats(s: StatsMsg): void {
-    this.setItems(s.items);
+    this.stats = s;
+    this.setItems(s);
+    this.renderTooltip();
     const rows: string[] = [];
     for (let i = 0; i < s.materials.length; i++) {
       if (i < ALWAYS_SHOWN || s.materials[i] > 0) {
@@ -180,6 +252,10 @@ export class Hud {
 
   setAutoAttack(on: boolean): void {
     this.autoAttack.classList.toggle("hidden", !on);
+  }
+
+  setLockAim(on: boolean): void {
+    this.lockAim.classList.toggle("hidden", !on);
   }
 
   updateHeld(held: number): void {

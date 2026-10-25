@@ -171,6 +171,26 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: number, s: number)
       return pad(ctx, s, () => circle(ctx, s * 0.45, "#d76edb", 0));
     case ItemId.SpawnPad:
       return pad(ctx, s, () => circle(ctx, s * 0.45, "#71aad6", 0));
+    case ItemId.Turret:
+      // A stone base with a barrel; the renderer turns it toward whatever it last shot at.
+      polygon(ctx, 8, s);
+      fillStroke(ctx, STONE, s * 0.1);
+      roundRect(ctx, 0, -s * 0.2, s * 1.05, s * 0.4, s * 0.08);
+      fillStroke(ctx, "#5a5d61", s * 0.09);
+      circle(ctx, s * 0.5, STONE_LIGHT, s * 0.09);
+      return circle(ctx, s * 0.22, "#5a5d61", 0);
+    case ItemId.Platform: {
+      roundRect(ctx, -s * 0.9, -s * 0.9, s * 1.8, s * 1.8, s * 0.12);
+      fillStroke(ctx, WOOD, s * 0.09);
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.18)";
+      ctx.lineWidth = s * 0.06;
+      ctx.beginPath();
+      for (const y of [-0.45, 0, 0.45]) {
+        ctx.moveTo(-s * 0.85, y * s);
+        ctx.lineTo(s * 0.85, y * s);
+      }
+      return ctx.stroke();
+    }
   }
 }
 

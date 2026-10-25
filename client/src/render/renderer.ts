@@ -1,6 +1,6 @@
 // Draws one frame. Layers, bottom to top: ground, pads and traps, rocks and
-// buildings, players, trees and windmill blades, names and health bars,
-// floating numbers.
+// buildings, players, trees and windmill blades, arrows, names and health
+// bars, floating numbers.
 //
 // Camera: we scale so that a VIEW_WIDTH x VIEW_HEIGHT area of the world fills
 // the window (cropping the longer side, like moomoo), then translate so the
@@ -14,6 +14,7 @@ import type { GameState, RenderPlayer, StaticObject } from "../state.ts";
 import { GROUND_COLORS, OUT_OF_MAP } from "./colors.ts";
 import { drawNameAndHealth, drawPlayer } from "./player.ts";
 import { drawWindmillBlades, itemSprite } from "./items.ts";
+import { drawProjectile } from "./weapons.ts";
 import { drawsAbovePlayers, resourceSprite } from "./sprites.ts";
 
 const GRID_SPACING = 120;
@@ -90,6 +91,7 @@ export class Renderer {
     for (const p of players) drawPlayer(ctx, p, renderTime);
     for (const s of this.above) this.drawStatic(s, now);
     for (const s of this.mills) this.drawBlades(s, now);
+    this.drawProjectiles(state, renderTime);
     for (const p of players) drawNameAndHealth(ctx, p, p.id === state.myId);
     this.drawTexts(state, now);
   }
@@ -164,6 +166,25 @@ export class Renderer {
     ctx.rotate((now / 1000) * (def.spin ?? 1) + s.id);
     drawWindmillBlades(ctx, s.size);
     ctx.restore();
+  }
+
+  /** Each arrow is where it would be at renderTime, moving in a straight line from where it was fired. */
+  private drawProjectiles(state: GameState, renderTime: number): void {
+    const { ctx } = this;
+    for (const [id, p] of state.projectiles) {
+      const dt = (renderTime - p.start) / 1000;
+      if (dt < 0) continue; // fired, but not yet on the timeline we draw
+      const d = p.speed * dt;
+      if (d >= p.stopAt) {
+        state.projectiles.delete(id);
+        continue;
+      }
+      ctx.save();
+      ctx.translate(p.x + Math.cos(p.angle) * d, p.y + Math.sin(p.angle) * d);
+      ctx.rotate(p.angle);
+      drawProjectile(ctx, p.kind);
+      ctx.restore();
+    }
   }
 
   private drawTexts(state: GameState, now: number): void {

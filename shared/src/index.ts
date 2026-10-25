@@ -6,3 +6,4 @@ export * from "./data/resources.ts";
 export * from "./data/weapons.ts";
 export * from "./data/items.ts";
 export * from "./biomes.ts";
+export * from "./data/classes.ts";

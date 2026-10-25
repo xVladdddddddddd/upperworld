@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, HELD_WEAPON, ItemId, Material, PLAYER_RADIUS, RIVER_Y, ServerMsg,
+  Button, CLASS_CARD_BASE, HELD_WEAPON, ItemId, Material, PLAYER_RADIUS, RIVER_Y, ServerMsg,
   TICK_RATE, type ItemIdT,
 } from "@upperworld/shared";
 import { chooseUpgrade, grantAgeUp, upgradeOptions } from "../src/progression.ts";
@@ -229,13 +229,14 @@ describe("age-up cards", () => {
     expect(upgradeOptions(c.player)).toEqual([]);
   });
 
-  it("skips ages with no cards (age 3 belongs to the class pick)", () => {
+  it("puts the class pick at age 3 between building picks", () => {
     const { clients: [c] } = setup();
     c.player.upgradePoints = 2; // ages 2 and 3 earned
     expect(chooseUpgrade(c.player, ItemId.Cookie)).toBe(true);
-    // Age 3 has no cards yet, so its point is used up and age 4 is next.
+    expect(c.player.upgradeAge).toBe(3);
+    expect(upgradeOptions(c.player)).toEqual([CLASS_CARD_BASE, CLASS_CARD_BASE + 1]); // Melee, Archer
+    expect(chooseUpgrade(c.player, CLASS_CARD_BASE)).toBe(true);
     expect(c.player.upgradeAge).toBe(4);
-    expect(c.player.upgradePoints).toBe(0);
     grantAgeUp(c.player); // reaching age 4
     expect(upgradeOptions(c.player).sort()).toEqual([ItemId.PitTrap, ItemId.BoostPad].sort());
   });

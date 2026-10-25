@@ -4,7 +4,7 @@
 // runs once per monitor frame via requestAnimationFrame.
 
 import {
-  DT_MS, HELD_WEAPON, ITEMS, ItemGroup, RESOURCES, ServerMsg, isStructureKind,
+  DT_MS, ITEMS, ItemGroup, RESOURCES, ServerMsg, isStructureKind,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
 import { Hud } from "./hud.ts";
@@ -23,16 +23,17 @@ const renderer = new Renderer(canvas);
 hud.onPlay = (name, skin) => net.join(name, skin);
 hud.onSelect = (item) => net.selectItem(item);
 hud.onChooseUpgrade = (item) => net.chooseUpgrade(item);
-// Number keys follow the hotbar as drawn: 1 is the weapon, 2 onward the items.
+// Number keys follow the hotbar as drawn: weapons first, then the items.
 input.onSlot = (slot) => {
-  const item = slot === 0 ? HELD_WEAPON : hud.hotbarItems[slot - 1];
+  const item = hud.slots[slot];
   if (item !== undefined) net.selectItem(item);
 };
 input.onFood = () => {
-  const food = hud.hotbarItems.find((i) => ITEMS[i].group === ItemGroup.Food);
+  const food = hud.slots.find((i) => ITEMS[i]?.group === ItemGroup.Food);
   if (food !== undefined) net.selectItem(food);
 };
 input.onAutoAttackChange = (on) => hud.setAutoAttack(on);
+input.onLockAimChange = (on) => hud.setLockAim(on);
 
 net.onOpen = () => hud.setConnected(true);
 net.onClose = () => {
@@ -82,6 +83,12 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Notice:
       hud.notice(msg.text);
       break;
+    case ServerMsg.ProjectileAdd:
+      state.onProjectileAdd(msg);
+      break;
+    case ServerMsg.ProjectileRemove:
+      state.onProjectileRemove(msg.id, msg.traveled);
+      break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);
       break;
@@ -89,7 +96,9 @@ function handleMessage(msg: ServerMessage): void {
       state.alive = false;
       input.enabled = false;
       input.autoAttack = false;
+      input.lockAim = false;
       hud.setAutoAttack(false);
+      hud.setLockAim(false);
       hud.hideUpgrades();
       hud.showMenu(msg.killer ? `You were killed by ${msg.killer}` : "You died");
       break;

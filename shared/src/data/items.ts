@@ -5,7 +5,7 @@
 // Unlocking works like moomoo: every age-up gives one pick among the items
 // whose `age` is the next unclaimed age, and an item with `pre` replaces that
 // earlier item in your hotbar (stone wall replaces wood wall). Ages 3, 6, 10,
-// 16 and 22 hold no items, because the design doc puts class picks there.
+// 16 and 22 hold no items, because the class tree (classes.ts) picks there.
 
 import { Material, type MaterialId } from "./resources.ts";
 
@@ -31,11 +31,14 @@ export const ItemId = {
   Blocker: 18,
   Teleporter: 19,
   SpawnPad: 20,
+  Turret: 21,
+  Platform: 22,
 } as const;
 export type ItemIdT = (typeof ItemId)[keyof typeof ItemId];
 
-/** `held` value meaning "the weapon", since item ids start at 0. */
+/** `held` values for the two weapon slots, since item ids start at 0. HELD_WEAPON is the primary. */
 export const HELD_WEAPON = 255;
+export const HELD_SECONDARY = 254;
 
 /** Items in one group share a hotbar slot and a per-player building limit. */
 export const ItemGroup = {
@@ -51,13 +54,15 @@ export const ItemGroup = {
   Blocker: 9,
   Teleporter: 10,
   SpawnPad: 11,
+  Turret: 12,
+  Platform: 13,
 } as const;
 
 /** Moomoo's per-player limits for each building group. */
-export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1];
+export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1, 2, 12];
 export const GROUP_NAMES: readonly string[] = [
   "Food", "Wall", "Spike", "Windmill", "Mine", "Sapling", "Trap", "Boost pad",
-  "Healing pad", "Blocker", "Teleporter", "Spawn pad",
+  "Healing pad", "Blocker", "Teleporter", "Spawn pad", "Turret", "Platform",
 ];
 
 export interface Cost { readonly material: MaterialId; readonly amount: number }
@@ -106,6 +111,10 @@ export interface ItemDef {
   readonly teleport?: boolean;
   /** You respawn here instead of at a random spot. */
   readonly spawnPoint?: boolean;
+  /** Shoots the nearest enemy in range, over walls. */
+  readonly turret?: { readonly range: number; readonly reloadMs: number; readonly damage: number };
+  /** Standing on it lets your arrows fly over buildings. */
+  readonly platform?: boolean;
   /** Purely visual rotation speed in radians per second. */
   readonly spin?: number;
 }
@@ -142,6 +151,9 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Blocker", description: "Enemies cannot build near it", group: ItemGroup.Blocker, age: 7, cost: c([W, 30], [S, 25]), scale: 45, colliderScale: 0, hp: 400, blockRadius: 300 },
   { name: "Teleporter", description: "Teleports you to a random place", group: ItemGroup.Teleporter, age: 7, cost: c([W, 60], [S, 60]), scale: 45, colliderScale: 0, hp: 200, teleport: true },
   { name: "Spawn pad", description: "You respawn here", group: ItemGroup.SpawnPad, age: 9, cost: c([W, 100], [S, 100]), scale: 45, colliderScale: 0, hp: 400, spawnPoint: true },
+
+  { name: "Turret", description: "Shoots nearby enemies", group: ItemGroup.Turret, age: 7, cost: c([W, 200], [S, 150]), scale: 43, colliderScale: 1, hp: 800, turret: { range: 700, reloadMs: 2200, damage: 25 } },
+  { name: "Platform", description: "Stand on it to shoot over walls", group: ItemGroup.Platform, age: 7, cost: c([W, 20]), scale: 43, colliderScale: 0, hp: 300, platform: true },
 ];
 
 /** What every new player starts with (moomoo's age 1 kit). */
@@ -158,5 +170,3 @@ export function isBuilding(item: ItemDef): boolean {
   return item.scale !== undefined;
 }
 
-/** The highest age with an item pick; after it, age-ups give no cards until classes arrive. */
-export const LAST_ITEM_AGE = Math.max(...ITEMS.map((i) => i.age));

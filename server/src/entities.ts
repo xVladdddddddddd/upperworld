@@ -3,9 +3,9 @@
 // one fixed "shape", much like a C++ struct, and property access stays fast.
 
 import {
-  BASE_MAX_XP, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, PLAYER_MAX_HP, STARTING_ITEMS,
-  STRUCTURE_KIND_BASE, WeaponId,
-  type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
+  BASE_MAX_XP, ClassId, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
+  PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WeaponId,
+  type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
 
 /**
@@ -50,6 +50,8 @@ export class Structure implements StaticEntity {
   hp: number;
   /** A pit trap becomes visible to everyone once it has caught someone. */
   revealed = false;
+  /** Ticks until a turret can fire again. */
+  reloadTicks = 0;
 
   constructor(
     readonly id: number,
@@ -88,11 +90,17 @@ export class Player {
   // Combat
   hp = PLAYER_MAX_HP;
   maxHp = PLAYER_MAX_HP;
-  weapon: WeaponIdT = WeaponId.Fists;
-  /** An ItemId, or HELD_WEAPON. */
+  primary: WeaponIdT = WeaponId.Fists;
+  /** A bow from the class tree, or NO_WEAPON. */
+  secondary: number = NO_WEAPON;
+  cls: ClassIdT = ClassId.None;
+  /** An ItemId, HELD_WEAPON (the primary) or HELD_SECONDARY. */
   held: number = HELD_WEAPON;
-  /** Ticks until the weapon can swing again. */
-  reloadTicks = 0;
+  /** Ticks until each weapon can be used again; moomoo reloads them separately. */
+  reloadPrimary = 0;
+  reloadSecondary = 0;
+  /** Last tick this player stood on a platform; their arrows then fly over buildings. */
+  platformTick = -1;
   /** Snapshot flags for this tick (PlayerFlag bits); cleared every tick. */
   flags = 0;
   /** Tick of the last cactus or spike hit, so touching one hurts in pulses, not 20 times a second. */
@@ -131,8 +139,43 @@ export class Player {
     readonly skin: number,
   ) {}
 
+  /** The weapon in hand, as snapshots send it. */
+  get weapon(): number {
+    return this.held === HELD_SECONDARY ? this.secondary : this.primary;
+  }
+
   /** Moomoo's leaderboard score is gold. */
   get score(): number {
     return Math.floor(this.materials[Material.Gold]);
   }
+}
+
+/**
+ * An arrow, bolt or turret shot. It flies straight, so the client is told once
+ * where and when it was fired and moves it itself; the server only says when
+ * it stops.
+ */
+export class Projectile {
+  traveled = 0;
+  /** Connections that were told about it, so they also hear when it stops. */
+  readonly seenBy: number[] = [];
+
+  constructor(
+    readonly id: number,
+    readonly kind: number,
+    public x: number,
+    public y: number,
+    readonly angle: number,
+    /** Units per second. */
+    readonly speed: number,
+    readonly range: number,
+    readonly damage: number,
+    /** Player who fired it, or who owns the turret. */
+    readonly ownerId: number,
+    readonly ownerName: string,
+    /** Flies over buildings: turret shots, and arrows fired from a platform. */
+    readonly high: boolean,
+    readonly poisonDps: number,
+    readonly poisonSeconds: number,
+  ) {}
 }

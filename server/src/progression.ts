@@ -1,31 +1,42 @@
 // Age-up cards, moomoo style. Each age-up earns one point; the cards offered
-// are the items whose age equals the player's next unclaimed age and whose
-// `pre` the player owns. Picking one advances to the next age. Ages with no
-// cards (class ages in the design doc) are skipped for now; milestone 7 fills
-// them with class and weapon cards.
+// are the ones whose age equals the player's next unclaimed age. A card is
+// either a building or food (an ItemId, whose `pre` you must own) or a step on
+// the class tree (CLASS_CARD_BASE + row, for your current class). Picking one
+// advances to the next age; ages with nothing for you are skipped.
 
-import { HELD_WEAPON, ITEMS, LAST_ITEM_AGE, type ItemIdT } from "@upperworld/shared";
+import {
+  CLASS_CARDS, CLASS_CARD_BASE, CLASSES, HELD_WEAPON, ITEMS, LAST_CARD_AGE, NO_WEAPON, PLAYER_MAX_HP,
+  WEAPONS, classCard, isClassCard,
+  type ItemIdT, type WeaponIdT,
+} from "@upperworld/shared";
 import type { Player } from "./entities.ts";
 
-export function upgradeOptions(p: Player): ItemIdT[] {
+export function upgradeOptions(p: Player): number[] {
   if (p.upgradePoints <= 0) return [];
-  const out: ItemIdT[] = [];
+  const out: number[] = [];
   ITEMS.forEach((def, id) => {
     if (def.age !== p.upgradeAge) return;
     if (def.pre !== undefined && !p.items.includes(def.pre)) return;
-    out.push(id as ItemIdT);
+    out.push(id);
+  });
+  CLASS_CARDS.forEach((card, i) => {
+    if (card.age !== p.upgradeAge || card.requires !== p.cls) return;
+    if (card.requiresSecondary !== undefined && p.secondary !== card.requiresSecondary) return;
+    out.push(CLASS_CARD_BASE + i);
   });
   return out;
 }
 
-/** Skips ages that offer nothing, spending a point on each, as long as points remain. */
+/** Skips ages that offer nothing, spending a point on each. Past the last card age, points are dropped. */
 export function skipEmptyAges(p: Player): void {
-  while (p.upgradePoints > 0 && p.upgradeAge <= LAST_ITEM_AGE && upgradeOptions(p).length === 0) {
+  while (p.upgradePoints > 0 && upgradeOptions(p).length === 0) {
+    if (p.upgradeAge > LAST_CARD_AGE) {
+      p.upgradePoints = 0;
+      break;
+    }
     p.upgradeAge++;
     p.upgradePoints--;
   }
-  // Past the last item age there is nothing to pick yet; keep the points for
-  // milestone 7's class cards rather than throwing them away.
 }
 
 export function grantAgeUp(p: Player): void {
@@ -35,21 +46,54 @@ export function grantAgeUp(p: Player): void {
 }
 
 /** Returns false if the pick was not on offer (an untrusted client can send anything). */
-export function chooseUpgrade(p: Player, item: number): boolean {
-  if (!upgradeOptions(p).includes(item as ItemIdT)) return false;
-  const def = ITEMS[item];
-  // The new item takes its group's slot (stone wall replaces wood wall).
-  const slot = p.items.findIndex((owned) => ITEMS[owned].group === def.group);
-  if (slot >= 0) {
-    if (p.held === p.items[slot]) p.held = HELD_WEAPON;
-    p.items[slot] = item as ItemIdT;
-  } else {
-    p.items.push(item as ItemIdT);
-  }
+export function chooseUpgrade(p: Player, card: number): boolean {
+  if (!upgradeOptions(p).includes(card)) return false;
+  if (isClassCard(card)) applyClassCard(p, card);
+  else addItem(p, card as ItemIdT);
   p.upgradePoints--;
   p.upgradeAge++;
   skipEmptyAges(p);
   p.statsDirty = true;
   p.upgradesDirty = true;
   return true;
+}
+
+function addItem(p: Player, item: ItemIdT): void {
+  const def = ITEMS[item];
+  // The new item takes its group's slot (stone wall replaces wood wall).
+  const slot = p.items.findIndex((owned) => ITEMS[owned].group === def.group);
+  if (slot >= 0) {
+    if (p.held === p.items[slot]) p.held = HELD_WEAPON;
+    p.items[slot] = item;
+  } else {
+    p.items.push(item);
+  }
+}
+
+function applyClassCard(p: Player, card: number): void {
+  const c = classCard(card)!;
+  if (c.primary !== undefined) p.primary = c.primary;
+  if (c.secondary !== undefined) {
+    p.secondary = c.secondary;
+    p.reloadSecondary = 0;
+  }
+  if (c.becomes !== undefined) {
+    p.cls = c.becomes;
+    // Max health perks keep the same fraction of health you had.
+    const maxHp = Math.round(PLAYER_MAX_HP * CLASSES[p.cls].maxHpMult);
+    if (maxHp !== p.maxHp) {
+      p.hp = (p.hp / p.maxHp) * maxHp;
+      p.maxHp = maxHp;
+    }
+  }
+}
+
+/** Reload in ticks for a weapon, after the class's attack speed perk. */
+export function reloadTicks(p: Player, weapon: WeaponIdT | number, dtMs: number): number {
+  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult;
+  return Math.max(1, Math.round(ms / dtMs));
+}
+
+export function hasSecondary(p: Player): boolean {
+  return p.secondary !== NO_WEAPON;
 }
