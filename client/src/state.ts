@@ -86,9 +86,19 @@ export interface ProjectileObject {
 
 const MAX_BUFFERED = 40;
 
+/** A settlement room from the server: floor and roof polygon. */
+export interface Room {
+  id: number;
+  ownerId: number;
+  roofed: boolean;
+  points: number[];
+}
+
 export class GameState {
   myId: number | null = null;
   alive = false;
+  /** Settlement rooms, all of them (the server sends every one). */
+  readonly rooms = new Map<number, Room>();
 
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
@@ -251,6 +261,7 @@ export class GameState {
     this.snapshots.length = 0;
     this.statics.clear();
     this.projectiles.clear();
+    this.rooms.clear();
     this.infos.clear();
     this.swings.clear();
     this.clockOffset = null;

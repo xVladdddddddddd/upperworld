@@ -9,12 +9,14 @@
 import {
   Biome, DESERT_START, ITEMS, MAP_SIZE, PLACE_GAP, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
   VIEW_HEIGHT, VIEW_WIDTH, findPlacement, isBuilding, isStructureKind, placeFootprint, terrainProblem,
+  MAX_SEGMENT_GAP, closestOnSegment, pointInPolygon,
 } from "@upperworld/shared";
 import type { GameState, RenderAnimal, RenderPlayer, StaticObject } from "../state.ts";
 import { drawAnimal, drawAnimalHealth, drawLead } from "./animals.ts";
 import { GROUND_COLORS, OUT_OF_MAP } from "./colors.ts";
 import { drawNameAndHealth, drawPlayer } from "./player.ts";
 import { drawWindmillBlades, itemSprite } from "./items.ts";
+import { drawFloor, drawRoof, drawSegment, segmentPicker } from "./settlement.ts";
 import { drawProjectile } from "./weapons.ts";
 import { drawsAbovePlayers, resourceSprite } from "./sprites.ts";
 
@@ -36,6 +38,9 @@ export class Renderer {
   private readonly nearMe: StaticObject[] = [];
   /** The aim we are sending right now (not the interpolated one), for the building preview. */
   aim = 0;
+  /** The cursor in world units, for picking posts when building segments. */
+  mouseX = 0;
+  mouseY = 0;
   /** Where the camera looks; follows our player, or stays where we died. */
   cameraX = MAP_SIZE / 2;
   cameraY = MAP_SIZE / 2;
@@ -92,6 +97,8 @@ export class Renderer {
       }
     }
     const now = performance.now();
+    // Room floors go under everything built on them.
+    for (const r of state.rooms.values()) if (r.roofed) drawFloor(ctx, r.points);
     for (const s of this.ground) this.drawStatic(s, now);
     for (const s of this.below) this.drawStatic(s, now);
     for (const a of animals) {
@@ -99,13 +106,22 @@ export class Renderer {
       if (leader) drawLead(ctx, leader.x, leader.y, a.x, a.y);
     }
     for (const a of animals) drawAnimal(ctx, a.kind, a.x, a.y, a.angle);
-    if (me && state.alive) this.drawPlacementGhost(state, me);
+    if (me && state.alive) {
+      this.drawPlacementGhost(state, me);
+      this.drawSegmentPreview(state);
+    }
     for (const p of players) drawPlayer(ctx, p, renderTime);
     for (const s of this.above) this.drawStatic(s, now);
+    // Strangers see roofs; you see inside your own rooms.
+    for (const r of state.rooms.values()) if (r.roofed && r.ownerId !== state.myId) drawRoof(ctx, r.points);
     for (const s of this.mills) this.drawBlades(s, now);
     this.drawProjectiles(state, renderTime);
     for (const a of animals) drawAnimalHealth(ctx, a.kind, a.x, a.y, a.hpPercent);
-    for (const p of players) drawNameAndHealth(ctx, p, p.id === state.myId);
+    for (const p of players) {
+      // Someone under a stranger's roof is hidden, name and all.
+      const hidden = [...state.rooms.values()].some((r) => r.roofed && r.ownerId !== state.myId && pointInPolygon(p.x, p.y, r.points));
+      if (!hidden) drawNameAndHealth(ctx, p, p.id === state.myId);
+    }
     this.drawTexts(state, now);
   }
 
@@ -161,6 +177,14 @@ export class Renderer {
     }
     const item = s.kind - STRUCTURE_KIND_BASE;
     const def = ITEMS[item];
+    if (def.segment !== undefined) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(s.angle);
+      drawSegment(ctx, item, s.size, def.scale!);
+      ctx.restore();
+      return;
+    }
     const half = s.size * 1.15;
     ctx.save();
     ctx.translate(x, y);
@@ -178,7 +202,7 @@ export class Renderer {
    */
   private drawPlacementGhost(state: GameState, me: RenderPlayer): void {
     const def = ITEMS[state.held];
-    if (!def || !isBuilding(def)) return;
+    if (!def || !isBuilding(def) || def.segment !== undefined) return;
     const scale = def.scale!;
     const near = this.nearMe;
     near.length = 0;
@@ -189,8 +213,12 @@ export class Renderer {
     const spot = findPlacement(me.x, me.y, this.aim, scale, (x, y) => {
       const terrain = terrainProblem(x, y, scale);
       if (terrain) return terrain;
+      if (def.furniture && ![...state.rooms.values()].some((r) => r.roofed && r.ownerId === this.myId && pointInPolygon(x, y, r.points))) {
+        return "room";
+      }
       for (const s of near) {
-        const d2 = (s.x - x) ** 2 + (s.y - y) ** 2;
+        const o = anchorOf(s, x, y);
+        const d2 = (o.x - x) ** 2 + (o.y - y) ** 2;
         if (d2 < (placeFootprint(s.size, colliderRadius(s)) + scale) ** 2) return "blocked";
         if (isStructureKind(s.kind) && s.ownerId !== this.myId) {
           const block = ITEMS[s.kind - STRUCTURE_KIND_BASE].blockRadius;
@@ -222,6 +250,45 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  /** Holding a segment: ring the post under the cursor, and line it up from the first post picked. */
+  private drawSegmentPreview(state: GameState): void {
+    const def = ITEMS[state.held];
+    if (!def || def.segment === undefined) return;
+    const { ctx } = this;
+    const hover = segmentPicker.nodeAt(state, this.mouseX, this.mouseY);
+    const first = segmentPicker.first !== null ? state.statics.get(segmentPicker.first) : undefined;
+    const target = hover !== null ? state.statics.get(hover) : undefined;
+    if (first) {
+      const tx = target?.x ?? this.mouseX;
+      const ty = target?.y ?? this.mouseY;
+      const gap = Math.hypot(tx - first.x, ty - first.y) - first.size - (target?.size ?? 0);
+      const ok = target !== undefined && target !== first && gap <= MAX_SEGMENT_GAP;
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.translate((first.x + tx) / 2, (first.y + ty) / 2);
+      ctx.rotate(Math.atan2(ty - first.y, tx - first.x));
+      drawSegment(ctx, state.held, Math.hypot(tx - first.x, ty - first.y) / 2, def.scale!);
+      ctx.restore();
+      if (!ok) this.ring(tx, ty, 18, "#e05555");
+      this.ring(first.x, first.y, first.size + 8, "#f6d36b");
+    }
+    if (target && target !== first) this.ring(target.x, target.y, target.size + 8, "#ffffff");
+  }
+
+  private ring(x: number, y: number, r: number, color: string): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+
+  /** Screen pixels (as Input reports them) to world units. */
+  screenToWorld(sx: number, sy: number): [number, number] {
+    return [this.cameraX + (sx - this.canvas.width / 2) / this.scale, this.cameraY + (sy - this.canvas.height / 2) / this.scale];
   }
 
   private drawBlades(s: StaticObject, now: number): void {
@@ -278,6 +345,22 @@ export class Renderer {
 
 /** The solid part of a static thing, as the server computes it (0 = walk over it). */
 function colliderRadius(s: StaticObject): number {
-  if (isStructureKind(s.kind)) return s.size * (ITEMS[s.kind - STRUCTURE_KIND_BASE].colliderScale ?? 1);
+  if (isStructureKind(s.kind)) {
+    const def = ITEMS[s.kind - STRUCTURE_KIND_BASE];
+    return def.segment !== undefined ? def.scale! : s.size * (def.colliderScale ?? 1);
+  }
   return s.size * RESOURCES[s.kind].colliderScale;
+}
+
+const ANCHOR = { x: 0, y: 0 };
+/** The nearest point of a static's solid shape: its centre, or the nearest point on a segment's line. */
+function anchorOf(s: StaticObject, x: number, y: number): { x: number; y: number } {
+  if (isStructureKind(s.kind) && ITEMS[s.kind - STRUCTURE_KIND_BASE].segment !== undefined) {
+    const dx = Math.cos(s.angle) * s.size, dy = Math.sin(s.angle) * s.size;
+    closestOnSegment(s.x - dx, s.y - dy, s.x + dx, s.y + dy, x, y, ANCHOR);
+  } else {
+    ANCHOR.x = s.x;
+    ANCHOR.y = s.y;
+  }
+  return ANCHOR;
 }

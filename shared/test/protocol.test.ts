@@ -4,7 +4,7 @@ import { MATERIAL_COUNT } from "../src/data/resources.ts";
 import { dequantizeAngle, quantizeAngle } from "../src/math.ts";
 import {
   ClientMsg, ServerMsg, decodeClientMessage, decodeServerMessage, encodeDamageText, encodeDied,
-  encodeChooseUpgrade, encodeInput, encodeLead, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
+  encodeChooseUpgrade, encodeInput, encodeLead, encodePlaceSegment, encodeRoomAdd, encodeRoomRemove, encodeJoin, encodeLeaderboard, encodeNotice, encodeSelectItem,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, NO_STATIC, encodeStats, encodeUpgrades, encodeWelcome,
 } from "../src/protocol.ts";
 
@@ -31,6 +31,8 @@ describe("client messages", () => {
     expect(decodeClientMessage(encodeSelectItem(w, { item: 255 }))).toEqual({ type: ClientMsg.SelectItem, item: 255 });
     expect(decodeClientMessage(encodeChooseUpgrade(w, { item: 4 }))).toEqual({ type: ClientMsg.ChooseUpgrade, item: 4 });
     expect(decodeClientMessage(encodeLead(w))).toEqual({ type: ClientMsg.Lead });
+    expect(decodeClientMessage(encodePlaceSegment(w, { item: 27, a: 4000, b: 65000 })))
+      .toEqual({ type: ClientMsg.PlaceSegment, item: 27, a: 4000, b: 65000 });
   });
 
   it("rejects unknown and truncated messages", () => {
@@ -96,5 +98,11 @@ describe("server messages", () => {
     expect(Math.abs(m.angle - add.angle)).toBeLessThan(0.0002);
     expect(decodeServerMessage(encodeProjectileRemove(w, { id: 3, traveled: 412.6 })))
       .toEqual({ type: ServerMsg.ProjectileRemove, id: 3, traveled: 413 });
+  });
+
+  it("RoomAdd and RoomRemove", () => {
+    const room = { id: 9, ownerId: 3, roofed: true, points: [100, 200, 300, 200, 300, 400] };
+    expect(decodeServerMessage(encodeRoomAdd(w, room))).toEqual({ type: ServerMsg.RoomAdd, ...room });
+    expect(decodeServerMessage(encodeRoomRemove(w, 9))).toEqual({ type: ServerMsg.RoomRemove, id: 9 });
   });
 });

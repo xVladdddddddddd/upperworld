@@ -18,8 +18,9 @@ npm run dev        # server on :8081 + client on http://localhost:5173 (hot relo
 
 Open http://localhost:5173 in two tabs to see two players.
 
-`npm run dev:sandbox` does the same but starts you with 5000 wood, food,
-stone and iron and gives XP ten times faster, for trying buildings and age-ups quickly.
+`npm run dev:sandbox` does the same but starts you at age 13 (with every
+age-up card waiting to be picked) and 5000 wood, food, stone, iron and coal,
+and gives XP ten times faster, for trying buildings and age-ups quickly.
 
 Other commands:
 
@@ -40,6 +41,18 @@ one (2), then items: pick one with its number and click to use it (eat or
 place). Q selects your food. Hover a building to see how many you have placed
 out of its limit.
 
+From age 6, B opens the settlement bar (an optional add-on; classic building
+never needs it). Place posts like any building; moomoo walls count as posts
+too. With a segment (wall, door, fence, window, stone, iron) in hand, click one
+of your posts and then another nearby: the segment joins them at any angle, and
+each further click carries on from the last post. A closed loop becomes a room
+with a floor and a roof (strangers see only the roof); a fence loop is a pen.
+Furniture goes only inside your closed room and stops working if the room is
+broken open: the bed heals, the barrel keeps resources through death (hit it to
+store, F next to it to take everything back), the workbench lets you build iron
+segments nearby, the furnace stops the snow slowing you and makes food heal
+more, and the weapon rack shows off your best skin.
+
 ## How the code is organised
 
 Three npm workspaces in one repo:
@@ -52,6 +65,8 @@ Three npm workspaces in one repo:
 
 ### Server (`server/src`)
 
+- `settlement.ts`: the settlement add-on's rooms (found with the shared
+  `findRooms`, a planar-graph face walk) and which furniture is working.
 - `index.ts`: HTTP + WebSocket on `/ws`. Decodes messages and only *queues*
   them on the `Connection`; it never touches the world directly. Kicks clients
   that flood or send malformed bytes.
@@ -113,5 +128,5 @@ From the architecture plan:
 8. Living world, in three parts:
    - 8a ✅ Animals: nine kinds across the biomes, AI, food drops, F to lead
    - 8b ✅ Farm plots, ore weapon skins forged at an age 11 anvil, coal for turrets and power mills, gems on the leaderboard
-   - 8c Settlement add-on
+   - 8c ✅ Settlement add-on: posts, segments, rooms with roofs, pens, furniture
 9. Social: tribes, chat, deploy

@@ -15,7 +15,7 @@ export function upgradeOptions(p: Player): number[] {
   if (p.upgradePoints <= 0) return [];
   const out: number[] = [];
   ITEMS.forEach((def, id) => {
-    if (def.age !== p.upgradeAge) return;
+    if (def.age !== p.upgradeAge || def.settlement) return;
     if (def.pre !== undefined && !p.items.includes(def.pre)) return;
     out.push(id);
   });

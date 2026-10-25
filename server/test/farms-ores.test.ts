@@ -81,7 +81,7 @@ describe("anvil and ore weapon skins", () => {
   it("is an age 11 card offered to everyone, whatever they picked before", () => {
     expect(ITEMS[ItemId.Anvil].age).toBe(11);
     expect(ITEMS[ItemId.Anvil].pre).toBeUndefined();
-    expect(ITEMS.filter((d) => d.age === 11)).toHaveLength(1);
+    expect(ITEMS.filter((d) => d.age === 11 && !d.settlement)).toHaveLength(1);
   });
 
   it("hitting your anvil forges the next ore stage and pays its ore, one stage at a time", () => {

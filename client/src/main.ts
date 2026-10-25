@@ -11,6 +11,7 @@ import { Hud } from "./hud.ts";
 import { Input } from "./input.ts";
 import { Network } from "./net.ts";
 import { Renderer } from "./render/renderer.ts";
+import { segmentPicker } from "./render/settlement.ts";
 import { GameState } from "./state.ts";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -25,8 +26,24 @@ hud.onSelect = (item) => net.selectItem(item);
 hud.onChooseUpgrade = (item) => net.chooseUpgrade(item);
 // Number keys follow the hotbar as drawn: weapons first, then the items.
 input.onSlot = (slot) => {
-  const item = hud.slots[slot];
+  // While the settlement bar is open, number keys pick from it instead.
+  const item = (hud.settlementOpen ? hud.settlementSlots : hud.slots)[slot];
   if (item !== undefined) net.selectItem(item);
+};
+input.onSettlement = () => hud.toggleSettlement();
+// Holding a segment: clicks pick posts instead of swinging (settlement.ts).
+input.onClick = (sx, sy) => {
+  const def = ITEMS[state.held];
+  if (!def || def.segment === undefined) return false;
+  const [wx, wy] = renderer.screenToWorld(sx, sy);
+  const node = segmentPicker.nodeAt(state, wx, wy);
+  if (node === null) segmentPicker.first = null;
+  else if (segmentPicker.first === null || segmentPicker.first === node) segmentPicker.first = node;
+  else {
+    net.placeSegment(state.held, segmentPicker.first, node);
+    segmentPicker.first = node; // keep going from here, so a loop is one click per side
+  }
+  return true;
 };
 input.onFood = () => {
   const food = hud.slots.find((i) => ITEMS[i]?.group === ItemGroup.Food);
@@ -90,6 +107,12 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.ProjectileRemove:
       state.onProjectileRemove(msg.id, msg.traveled);
       break;
+    case ServerMsg.RoomAdd:
+      state.rooms.set(msg.id, { id: msg.id, ownerId: msg.ownerId, roofed: msg.roofed, points: msg.points });
+      break;
+    case ServerMsg.RoomRemove:
+      state.rooms.delete(msg.id);
+      break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);
       break;
@@ -123,6 +146,8 @@ setInterval(() => {
 
 function frame(): void {
   renderer.aim = input.current().aim;
+  if (ITEMS[state.held]?.segment === undefined) segmentPicker.first = null;
+  [renderer.mouseX, renderer.mouseY] = renderer.screenToWorld(input.mouseX, input.mouseY);
   renderer.draw(state);
   hud.drawMinimap(state.alive ? renderer.cameraX : null, state.alive ? renderer.cameraY : null);
   requestAnimationFrame(frame);
