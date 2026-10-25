@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Upperworld</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Hammersmith+One&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud" class="hidden">
+      <div id="leaderboard" class="panel"><div class="panel-title">Leaderboard</div><ol id="leaderboard-list"></ol></div>
+      <canvas id="minimap" width="160" height="160"></canvas>
+      <div id="bottom">
+        <div id="hotbar"></div>
+        <div id="age-bar"><div id="age-fill"></div><span id="age-text">Age 1</span></div>
+      </div>
+      <div id="materials" class="panel"></div>
+    </div>
+
+    <div id="menu">
+      <h1>Upperworld</h1>
+      <div id="menu-card">
+        <p id="death-text" class="hidden"></p>
+        <input id="name-input" maxlength="16" placeholder="Enter name" autocomplete="off" spellcheck="false" />
+        <div id="skins"></div>
+        <button id="play-button" disabled>Connecting…</button>
+        <p class="hint">WASD to move · mouse to aim · click or space to hit · Q to eat</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

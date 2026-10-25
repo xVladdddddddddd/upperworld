@@ -1,0 +1,76 @@
+// Keyboard and mouse. We keep the current intent (keys held, aim angle,
+// button held) and the main loop sends it at most once per tick, and only when
+// it changed. The client never says "I hit X"; it only says what it wants to do.
+
+import { Button, HeldItem, Move, type InputMsg } from "@upperworld/shared";
+
+const MOVE_KEYS: Record<string, number> = {
+  KeyW: Move.Up, ArrowUp: Move.Up,
+  KeyS: Move.Down, ArrowDown: Move.Down,
+  KeyA: Move.Left, ArrowLeft: Move.Left,
+  KeyD: Move.Right, ArrowRight: Move.Right,
+};
+
+export class Input {
+  private move = 0;
+  private mouseDown = false;
+  private spaceDown = false;
+  private aim = 0;
+  /** Set by main.ts: whether gameplay keys should do anything (false while the menu is open). */
+  enabled = false;
+  onSelect: (item: number) => void = () => {};
+
+  constructor(canvas: HTMLCanvasElement) {
+    window.addEventListener("keydown", (e) => {
+      if (!this.enabled || e.target instanceof HTMLInputElement) return;
+      const bit = MOVE_KEYS[e.code];
+      if (bit) {
+        this.move |= bit;
+        e.preventDefault();
+      } else if (e.code === "Space") {
+        this.spaceDown = true;
+        e.preventDefault();
+      } else if (!e.repeat && e.code === "KeyQ") {
+        this.onSelect(HeldItem.Apple);
+      } else if (!e.repeat && e.code === "Digit1") {
+        this.onSelect(HeldItem.Weapon);
+      } else if (!e.repeat && e.code === "Digit2") {
+        this.onSelect(HeldItem.Apple);
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      const bit = MOVE_KEYS[e.code];
+      if (bit) this.move &= ~bit;
+      if (e.code === "Space") this.spaceDown = false;
+    });
+    // Losing focus while a key is held would otherwise leave you walking forever.
+    window.addEventListener("blur", () => {
+      this.move = 0;
+      this.mouseDown = false;
+      this.spaceDown = false;
+    });
+
+    canvas.addEventListener("mousemove", (e) => {
+      // The camera keeps our player at the centre of the screen, so the aim is
+      // just the angle from the centre to the cursor.
+      const r = canvas.getBoundingClientRect();
+      this.aim = Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2);
+    });
+    canvas.addEventListener("mousedown", (e) => {
+      if (e.button === 0) this.mouseDown = true;
+    });
+    window.addEventListener("mouseup", (e) => {
+      if (e.button === 0) this.mouseDown = false;
+    });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
+  current(): InputMsg {
+    if (!this.enabled) return { move: 0, aim: this.aim, buttons: 0 };
+    return {
+      move: this.move,
+      aim: this.aim,
+      buttons: this.mouseDown || this.spaceDown ? Button.Attack : 0,
+    };
+  }
+}

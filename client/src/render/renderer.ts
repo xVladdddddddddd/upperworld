@@ -1,0 +1,153 @@
+// Draws one frame. Layers, bottom to top: ground, rocks, players, trees and
+// bushes, names and health bars, floating numbers.
+//
+// Camera: we scale so that a VIEW_WIDTH x VIEW_HEIGHT area of the world fills
+// the window (cropping the longer side, like moomoo), then translate so the
+// camera point is at the centre of the screen.
+
+import {
+  Biome, MAP_SIZE, RIVER_BOTTOM, RIVER_TOP, DESERT_START, SNOW_END, VIEW_HEIGHT, VIEW_WIDTH,
+} from "@upperworld/shared";
+import type { GameState, RenderPlayer, StaticObject } from "../state.ts";
+import { GROUND_COLORS, OUT_OF_MAP } from "./colors.ts";
+import { drawNameAndHealth, drawPlayer } from "./player.ts";
+import { drawsAbovePlayers, resourceSprite } from "./sprites.ts";
+
+const GRID_SPACING = 120;
+const WIGGLE_MS = 200;
+const WIGGLE_DIST = 12;
+const TEXT_LIFE_MS = 900;
+
+export class Renderer {
+  private readonly ctx: CanvasRenderingContext2D;
+  private scale = 1;
+  private readonly players: RenderPlayer[] = [];
+  private readonly below: StaticObject[] = [];
+  private readonly above: StaticObject[] = [];
+  /** Where the camera looks; follows our player, or stays where we died. */
+  cameraX = MAP_SIZE / 2;
+  cameraY = MAP_SIZE / 2;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext("2d")!;
+    const resize = () => {
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(window.innerWidth * dpr);
+      canvas.height = Math.round(window.innerHeight * dpr);
+      this.scale = Math.max(canvas.width / VIEW_WIDTH, canvas.height / VIEW_HEIGHT);
+    };
+    window.addEventListener("resize", resize);
+    resize();
+  }
+
+  draw(state: GameState): void {
+    const { ctx, canvas } = this;
+    const renderTime = state.renderTime();
+    const players = state.interpolatedPlayers(this.players);
+
+    const me = players.find((p) => p.id === state.myId);
+    if (me) {
+      this.cameraX = me.x;
+      this.cameraY = me.y;
+    }
+
+    // World-space rectangle on screen.
+    const halfW = canvas.width / this.scale / 2;
+    const halfH = canvas.height / this.scale / 2;
+    const left = this.cameraX - halfW;
+    const top = this.cameraY - halfH;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = OUT_OF_MAP;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(this.scale, 0, 0, this.scale, -left * this.scale, -top * this.scale);
+
+    this.drawGround(left, top, halfW * 2, halfH * 2);
+
+    // Split statics into the two layers, skipping anything off screen.
+    this.below.length = 0;
+    this.above.length = 0;
+    for (const s of state.statics.values()) {
+      const r = s.size * 1.2;
+      if (s.x + r < left || s.x - r > left + halfW * 2 || s.y + r < top || s.y - r > top + halfH * 2) continue;
+      (drawsAbovePlayers(s.kind) ? this.above : this.below).push(s);
+    }
+    const now = performance.now();
+    for (const s of this.below) this.drawStatic(s, now);
+    for (const p of players) drawPlayer(ctx, p, renderTime);
+    for (const s of this.above) this.drawStatic(s, now);
+    for (const p of players) drawNameAndHealth(ctx, p, p.id === state.myId);
+    this.drawTexts(state, now);
+  }
+
+  private drawGround(x: number, y: number, w: number, h: number): void {
+    const { ctx } = this;
+    const band = (y0: number, y1: number, biome: number) => {
+      const a = Math.max(y0, y);
+      const b = Math.min(y1, y + h);
+      if (b <= a) return;
+      ctx.fillStyle = GROUND_COLORS[biome];
+      ctx.fillRect(Math.max(0, x), a, Math.min(MAP_SIZE, x + w) - Math.max(0, x), b - a);
+    };
+    band(0, SNOW_END, Biome.Snow);
+    band(SNOW_END, RIVER_TOP, Biome.Grassland);
+    band(RIVER_TOP, RIVER_BOTTOM, Biome.River);
+    band(RIVER_BOTTOM, DESERT_START, Biome.Grassland);
+    band(DESERT_START, MAP_SIZE, Biome.Desert);
+
+    // A faint grid, as in moomoo, so you can see yourself move on flat ground.
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.06)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    const gx0 = Math.max(0, Math.floor(x / GRID_SPACING) * GRID_SPACING);
+    const gy0 = Math.max(0, Math.floor(y / GRID_SPACING) * GRID_SPACING);
+    const x1 = Math.min(MAP_SIZE, x + w);
+    const y1 = Math.min(MAP_SIZE, y + h);
+    for (let gx = gx0; gx <= x1; gx += GRID_SPACING) {
+      ctx.moveTo(gx, Math.max(0, y));
+      ctx.lineTo(gx, y1);
+    }
+    for (let gy = gy0; gy <= y1; gy += GRID_SPACING) {
+      ctx.moveTo(Math.max(0, x), gy);
+      ctx.lineTo(x1, gy);
+    }
+    ctx.stroke();
+  }
+
+  private drawStatic(s: StaticObject, now: number): void {
+    const sprite = resourceSprite(s.kind, s.size);
+    // A hit nudges the node away from the hitter and springs back.
+    const t = (now - s.wiggleStart) / WIGGLE_MS;
+    const off = t >= 0 && t < 1 ? Math.sin(t * Math.PI) * WIGGLE_DIST : 0;
+    const half = s.size * 1.1;
+    this.ctx.drawImage(
+      sprite,
+      s.x - half + Math.cos(s.wiggleAngle) * off,
+      s.y - half + Math.sin(s.wiggleAngle) * off,
+      half * 2,
+      half * 2,
+    );
+  }
+
+  private drawTexts(state: GameState, now: number): void {
+    const { ctx } = this;
+    ctx.font = "30px 'Hammersmith One', sans-serif";
+    ctx.textAlign = "center";
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#3d3f42";
+    for (let i = state.texts.length - 1; i >= 0; i--) {
+      const t = state.texts[i];
+      const age = (now - t.born) / TEXT_LIFE_MS;
+      if (age >= 1) {
+        state.texts.splice(i, 1);
+        continue;
+      }
+      ctx.globalAlpha = 1 - age * age;
+      const y = t.y - age * 60;
+      ctx.fillStyle = t.color;
+      ctx.strokeText(t.text, t.x, y);
+      ctx.fillText(t.text, t.x, y);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
