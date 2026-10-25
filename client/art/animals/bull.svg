@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="510" viewBox="0 0 360 510">
+  <!-- Original art for upperworld. Faces down (+y), like the other animal sprites. -->
+  <g stroke="#494947" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M180 60 L180 22" fill="none" stroke-width="14"/>
+    <circle cx="180" cy="20" r="13" fill="#4f3324"/>
+    <ellipse cx="180" cy="180" rx="128" ry="140" fill="#8a5a3c"/>
+    <ellipse cx="180" cy="150" rx="62" ry="70" fill="#7a4e33" stroke="none"/>
+    <!-- horns -->
+    <path d="M118 318 C80 318 40 300 22 252 C52 270 86 276 122 280 Z" fill="#ece3cc"/>
+    <path d="M242 318 C280 318 320 300 338 252 C308 270 274 276 238 280 Z" fill="#ece3cc"/>
+    <!-- ears -->
+    <ellipse cx="88" cy="338" rx="34" ry="20" transform="rotate(20 88 338)" fill="#7a4e33"/>
+    <ellipse cx="272" cy="338" rx="34" ry="20" transform="rotate(-20 272 338)" fill="#7a4e33"/>
+    <!-- nose ring sits behind the snout -->
+    <circle cx="180" cy="476" r="18" fill="none" stroke-width="16"/>
+    <circle cx="180" cy="476" r="18" fill="none" stroke="#e2b13c" stroke-width="6"/>
+    <circle cx="180" cy="370" r="98" fill="#9a6646"/>
+    <ellipse cx="180" cy="430" rx="64" ry="38" fill="#d6a08c"/>
+  </g>
+  <ellipse cx="156" cy="432" rx="10" ry="14" fill="#494947"/>
+  <ellipse cx="204" cy="432" rx="10" ry="14" fill="#494947"/>
+  <circle cx="136" cy="375" r="24" fill="#494947"/><circle cx="130" cy="369" r="9" fill="#d9d9d9"/>
+  <circle cx="224" cy="375" r="24" fill="#494947"/><circle cx="218" cy="369" r="9" fill="#d9d9d9"/>
+  <g stroke="#494947" stroke-width="12" stroke-linecap="round">
+    <path d="M106 332 L160 350"/><path d="M254 332 L200 350"/>
+  </g>
+</svg>

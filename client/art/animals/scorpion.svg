@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="490" viewBox="0 0 340 490">
+  <g transform="translate(0 20)">
+  <!-- Original art for upperworld. Faces down (+y), like the other animal sprites. -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#494947" stroke-width="24">
+      <path d="M120 160 L60 140 L34 116"/><path d="M120 195 L52 188 L24 172"/>
+      <path d="M120 230 L52 240 L26 262"/><path d="M122 262 L64 288 L44 314"/>
+      <path d="M220 160 L280 140 L306 116"/><path d="M220 195 L288 188 L316 172"/>
+      <path d="M220 230 L288 240 L314 262"/><path d="M218 262 L276 288 L296 314"/>
+      <path d="M140 320 L92 360"/><path d="M200 320 L248 360"/>
+    </g>
+    <g stroke="#a65f2c" stroke-width="12">
+      <path d="M120 160 L60 140 L34 116"/><path d="M120 195 L52 188 L24 172"/>
+      <path d="M120 230 L52 240 L26 262"/><path d="M122 262 L64 288 L44 314"/>
+      <path d="M220 160 L280 140 L306 116"/><path d="M220 195 L288 188 L316 172"/>
+      <path d="M220 230 L288 240 L314 262"/><path d="M218 262 L276 288 L296 314"/>
+      <path d="M140 320 L92 360"/><path d="M200 320 L248 360"/>
+    </g>
+  </g>
+  <g stroke="#494947" stroke-width="12" stroke-linejoin="round">
+    <!-- claws: a fat outer finger and a thin inner one, open toward the front -->
+    <path d="M84 350 C40 360 34 420 62 452 C66 420 78 404 100 396 C110 380 104 356 84 350 Z" fill="#c0773a"/>
+    <path d="M104 392 C110 412 104 436 88 452 C112 446 126 420 118 392 Z" fill="#c0773a"/>
+    <path d="M256 350 C300 360 306 420 278 452 C274 420 262 404 240 396 C230 380 236 356 256 350 Z" fill="#c0773a"/>
+    <path d="M236 392 C230 412 236 436 252 452 C228 446 214 420 222 392 Z" fill="#c0773a"/>
+    <!-- tail segments curling to one side, sting at the end -->
+    <circle cx="170" cy="96" r="25" fill="#b56c34"/>
+    <circle cx="166" cy="62" r="23" fill="#b56c34"/>
+    <circle cx="178" cy="34" r="21" fill="#b56c34"/>
+    <circle cx="206" cy="22" r="20" fill="#b56c34"/>
+    <path d="M226 14 C256 14 266 40 258 66 L246 92 L236 62 C222 52 218 30 226 14 Z" fill="#6e3a1c"/>
+    <ellipse cx="170" cy="210" rx="76" ry="104" fill="#c0773a"/>
+  </g>
+  <g stroke="#494947" stroke-width="7" fill="none" stroke-linecap="round">
+    <path d="M110 160 Q170 178 230 160"/><path d="M98 205 Q170 225 242 205"/><path d="M104 252 Q170 272 236 252"/>
+  </g>
+  <ellipse cx="170" cy="316" rx="62" ry="46" fill="#cf8848" stroke="#494947" stroke-width="12"/>
+  <circle cx="146" cy="322" r="16" fill="#494947"/><circle cx="142" cy="317" r="6" fill="#d9d9d9"/>
+  <circle cx="194" cy="322" r="16" fill="#494947"/><circle cx="190" cy="317" r="6" fill="#d9d9d9"/>
+  <g stroke="#494947" stroke-width="9" stroke-linecap="round">
+    <path d="M124 294 L158 304"/><path d="M216 294 L182 304"/>
+  </g>
+  </g>
+</svg>

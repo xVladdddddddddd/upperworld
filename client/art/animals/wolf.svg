@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="490" viewBox="0 0 300 490">
+  <!-- Original art for upperworld. Faces down (+y), like the other animal sprites. -->
+  <g stroke="#494947" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M150 120 C110 110 105 50 150 14 C195 50 190 110 150 120 Z" fill="#7d838a"/>
+    <path d="M150 14 C134 27 128 40 128 52 C142 46 158 46 172 52 C172 40 166 27 150 14 Z" fill="#d4d7da" stroke-width="0"/>
+    <ellipse cx="150" cy="210" rx="108" ry="122" fill="#8f959c"/>
+    <ellipse cx="150" cy="200" rx="52" ry="80" fill="#80868d" stroke="none"/>
+    <!-- ears -->
+    <path d="M80 322 L52 226 L138 276 Z" fill="#7d838a"/>
+    <path d="M220 322 L248 226 L162 276 Z" fill="#7d838a"/>
+    <path d="M84 298 L70 250 L114 280 Z" fill="#c99aa5" stroke="none"/>
+    <path d="M216 298 L230 250 L186 280 Z" fill="#c99aa5" stroke="none"/>
+    <circle cx="150" cy="355" r="90" fill="#a0a6ad"/>
+    <ellipse cx="150" cy="420" rx="50" ry="50" fill="#d4d7da"/>
+  </g>
+  <ellipse cx="150" cy="452" rx="21" ry="15" fill="#494947"/>
+  <circle cx="108" cy="360" r="22" fill="#494947"/><circle cx="102" cy="354" r="8" fill="#d9d9d9"/>
+  <circle cx="192" cy="360" r="22" fill="#494947"/><circle cx="186" cy="354" r="8" fill="#d9d9d9"/>
+  <g stroke="#494947" stroke-width="11" stroke-linecap="round">
+    <path d="M80 320 L130 338"/><path d="M220 320 L170 338"/>
+  </g>
+</svg>
