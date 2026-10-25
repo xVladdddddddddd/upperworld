@@ -302,6 +302,8 @@ export class Animal {
   chargeAngle = 0;
   /** Players this dash already hit. */
   readonly dashHits: number[] = [];
+  /** The last tick a player was near enough to keep it awake (World's ANIMAL_SLEEP_RANGE). */
+  awakeTick = -1;
   /** Hits taken recently, for fleeAfterHits, and the tick the count started. */
   recentHits = 0;
   recentHitsTick = 0;

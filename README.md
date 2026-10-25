@@ -107,7 +107,9 @@ Three npm workspaces in one repo:
 - `animals.ts`: animal behaviour (wander, flee, charge, follow a lead). The
   World handles their movement, collisions and damage; animals only decide
   where to go. `new World({ animals: false })` or a row's `count: 0` in
-  `shared/src/data/animals.ts` turns them off.
+  `shared/src/data/animals.ts` turns them off. Animals more than
+  `ANIMAL_SLEEP_RANGE` (world.ts) from every player stand still, which halves
+  the tick on a quiet server; set it to 0 to keep them all awake.
 - The Sun Pit (`shared/src/data/arena.ts`): our take on moomoo's boss arena.
   A ring of big rocks in the middle of the desert with one way in, guarded by
   DUNEHORN (charges in a straight line after a shaking wind-up, and is stunned

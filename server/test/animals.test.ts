@@ -37,6 +37,10 @@ describe("spawning", () => {
 
   it("animals are not fenced into their biome: a cow can wander into the snow", () => {
     const world = new World({ animals: false });
+    // Someone nearby, or the cow would sleep (animals far from every player stand still).
+    const c = connect(world);
+    c.player.x = 3600;
+    c.player.y = SNOW_END + 60;
     const cow = world.spawnAnimal(AnimalKind.Cow, 3000, SNOW_END + 60);
     cow.state = AnimalState.Wander;
     cow.moving = true;
@@ -44,6 +48,23 @@ describe("spawning", () => {
     cow.timer = 1000;
     run(world, 3 * TICK_RATE);
     expect(cow.y).toBeLessThan(SNOW_END);
+  });
+
+  it("far from every player, they stand still; one walking up wakes them", () => {
+    const world = new World({ animals: false });
+    const c = connect(world);
+    const [x, y] = clearSpot(world, 300);
+    c.player.x = x;
+    c.player.y = y + 5000;
+    const cow = world.spawnAnimal(AnimalKind.Cow, x, y);
+    cow.state = AnimalState.Wander;
+    cow.moving = true;
+    cow.timer = 1000;
+    run(world, TICK_RATE);
+    expect([cow.x, cow.y]).toEqual([x, y]);
+    c.player.y = y + 400;
+    run(world, TICK_RATE);
+    expect(Math.hypot(cow.x - x, cow.y - y)).toBeGreaterThan(5);
   });
 
   it("can be switched off", () => {

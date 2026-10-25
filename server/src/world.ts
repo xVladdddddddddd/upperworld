@@ -65,6 +65,12 @@ const TURRET_SHOT_SPEED = 1500;
 const PLATFORM_BRIDGES = true;
 /** How far from the coastline the sea stops you (the client draws a beach there). */
 const COAST_MARGIN = 25;
+/**
+ * Animals further than this from every player (bots and NPCs count) stand
+ * still: nobody is close enough to see them move, and on a quiet server they
+ * are most of the tick's work. 0 keeps every animal awake.
+ */
+const ANIMAL_SLEEP_RANGE = 2600;
 /** A killed animal comes back (somewhere else in its biome) after this long. */
 const ANIMAL_RESPAWN_TICKS = 30 * TICK_RATE;
 
@@ -336,6 +342,8 @@ export class World {
     const a = createAnimal(this.nextAnimalId, kind, x, y, this.rand);
     this.nextAnimalId = (this.nextAnimalId % 65535) + 1;
     this.animals.set(a.id, a);
+    // In the grid right away, so a player next to it wakes it this very tick.
+    this.animalGrid.insert(a.id, a.x, a.y, ANIMALS[kind].radius);
     return a;
   }
 
@@ -446,7 +454,23 @@ export class World {
 
   /** Think, move, and keep the animal grid current. */
   private updateAnimals(): void {
+    // Wake whatever is near a player; the grid is last tick's, which is close enough.
+    const r = ANIMAL_SLEEP_RANGE;
+    if (r) {
+      for (const p of this.players.values()) {
+        this.nearby.length = 0;
+        this.animalGrid.query(p.x - r, p.y - r, p.x + r, p.y + r, this.nearby);
+        for (const id of this.nearby) {
+          const a = this.animals.get(id);
+          if (a) a.awakeTick = this.tickNo;
+        }
+      }
+    }
     for (const a of this.animals.values()) {
+      if (this.asleep(a)) {
+        a.vx = a.vy = 0;
+        continue;
+      }
       if (a.trappedBy && !this.structures.has(a.trappedBy)) a.trappedBy = 0;
       thinkAnimal(a, this.animalWorld);
       if (a.trappedBy) a.vx = a.vy = 0;
@@ -460,9 +484,15 @@ export class World {
     for (const a of this.animals.values()) this.animalGrid.insert(a.id, a.x, a.y, ANIMALS[a.kind].radius);
   }
 
+  /** Far from every player (see ANIMAL_SLEEP_RANGE). A led or charging animal never sleeps. */
+  private asleep(a: Animal): boolean {
+    return ANIMAL_SLEEP_RANGE > 0 && a.awakeTick !== this.tickNo && !a.leaderId && a.action === BossAction.None;
+  }
+
   /** Animals bump into solid things and players; spikes hurt them, crediting the spike's owner. */
   private resolveAnimalCollisions(): void {
     for (const a of this.animals.values()) {
+      if (this.asleep(a)) continue; // it didn't move, and nobody is near enough to touch it
       const def = ANIMALS[a.kind];
       const r = def.radius;
       const home = isHome(a);
