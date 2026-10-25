@@ -9,6 +9,8 @@ export default defineConfig({
       "/ws": { target: "ws://localhost:8081", ws: true },
       // The map preview page reads the map from the game server.
       "/map.json": "http://localhost:8081",
+      // The menu's server list shows the player count from here.
+      "/health": "http://localhost:8081",
     },
   },
   build: {

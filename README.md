@@ -20,7 +20,9 @@ Open http://localhost:5173 in two tabs to see two players.
 
 `npm run dev:sandbox` does the same but starts you at age 13 (with every
 age-up card waiting to be picked) and 5000 wood, food, stone, iron and coal,
-and gives XP ten times faster, for trying buildings and age-ups quickly.
+and gives XP ten times faster, for trying buildings and age-ups quickly. It
+also skips the main menu: you join straight away with your saved name and
+respawn a moment after dying.
 
 `npm run dev:bots` fills the server with 20 bots that play like moomoo
 players: they farm, age up, build bases, form clans, raid and fight. The server
@@ -151,8 +153,28 @@ and only when it changed.
 - `render/`: Canvas 2D. Resources are drawn procedurally in the concept art's
   style and cached into offscreen canvases. Trees and bushes draw above
   players, as in moomoo.
-- `hud.ts`: HTML overlay for menu, hotbar, materials, age bar, leaderboard and
+- `hud.ts`: HTML overlay for the hotbar, materials, age bar, leaderboard and
   minimap.
+- `menu.ts`, `servers.ts`: the main menu (see [Main menu](#main-menu) below).
+
+## Main menu
+
+As in moomoo, the menu shows before you join and comes back after "You died":
+name (remembered), skin colour, Enter game, and a server list with live player
+counts from each server's `/health`.
+
+- **Servers.** "This server" (the one that served the page) is always first.
+  Add more in `client/public/servers.json` (or `client/dist/servers.json` on a
+  built copy, no rebuild needed):
+
+  ```json
+  { "servers": [{ "name": "Europe 1", "region": "Frankfurt", "url": "https://eu1.example.com" }] }
+  ```
+
+  Picking one connects to it. A server that doesn't answer shows as offline.
+- **Turning it off.** `MENU_ENABLED` in `client/src/config.ts`. It is off in
+  `npm run dev:sandbox` (`client/.env.sandbox`), and any page can override it:
+  http://localhost:5173/?menu=0 skips the menu, `?menu=1` forces it on.
 
 ## Milestones
 

@@ -39,10 +39,12 @@ const MIME: Record<string, string> = {
 const startedAt = Date.now();
 
 const http = createServer((req, res) => {
-  // For uptime monitors and hosting health checks.
+  // For uptime monitors and hosting health checks, and the menu's server list
+  // (client/src/servers.ts), which may ask from another server's page, hence
+  // the access-control header.
   if (req.url === "/health") {
-    res.writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ ok: true, players: humans(), bots: world.bots?.list.length ?? 0, map: map?.name ?? null, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*" })
+      .end(JSON.stringify({ ok: true, players: humans(), maxPlayers: MAX_PLAYERS, bots: world.bots?.list.length ?? 0, map: map?.name ?? null, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }));
     return;
   }
   // The map preview page (preview.html) draws whatever this returns.
