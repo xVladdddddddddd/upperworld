@@ -18,8 +18,8 @@ npm run dev        # server on :8081 + client on http://localhost:5173 (hot relo
 
 Open http://localhost:5173 in two tabs to see two players.
 
-`npm run dev:sandbox` does the same but starts you with 5000 wood, food and
-stone and gives XP ten times faster, for trying buildings and age-ups quickly.
+`npm run dev:sandbox` does the same but starts you with 5000 wood, food,
+stone and iron and gives XP ten times faster, for trying buildings and age-ups quickly.
 
 Other commands:
 
@@ -33,8 +33,11 @@ npm start          # one process serves client/dist and the game on :8081 (PORT 
 ## Controls
 
 WASD or arrows to move, mouse to aim, left click or space to hit, E to toggle
-auto attack (weapons only, as in moomoo), 1 for your weapon, 2 to 9 to pick a
-hotbar item and click to use it (eat or place), Q for your food.
+auto attack (weapons only, as in moomoo), X to lock your facing direction. The
+hotbar starts with your weapon (1), then your bow once the class tree gives you
+one (2), then items: pick one with its number and click to use it (eat or
+place). Q selects your food. Hover a building to see how many you have placed
+out of its limit.
 
 ## How the code is organised
 
@@ -59,7 +62,9 @@ Three npm workspaces in one repo:
   (resources, later buildings) built once, one player grid rebuilt every tick.
 - `worldgen.ts`: seeded placement of trees, bushes, stone and the eight ores by
   biome.
-- `progression.ts`: age-up cards (which items are offered, picking one).
+- `progression.ts`: age-up cards. Building picks and class-tree picks share
+  one card id space (`shared/src/data/classes.ts`), so the schedule has no
+  special case for classes.
 - `entities.ts`: `Player`, `Resource` and `Structure`. Plain classes with every field set in
   the constructor so V8 can treat them like fixed-layout structs.
 
@@ -99,6 +104,6 @@ From the architecture plan:
 4. ✅ A world: biomes, trees, bushes, stone, ores, collisions, camera, area of interest
 5. ✅ Gathering and combat: fists, tool tiers, health, apples, death and respawn
 6. ✅ Building: all of moomoo's classic buildings and foods, placement rules, limits, age-up cards
-7. Progression: age-up choices, class tree, weapon upgrades, bows, poison
+7. ✅ Progression: class tree (ages 3, 6, 10, 16, 22) with perks and helmets, all twelve weapons, bows and projectiles, poison, turrets, platforms
 8. Living world: animals, crops, settlements add-on
 9. Social: tribes, chat, deploy

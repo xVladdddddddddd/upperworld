@@ -1,6 +1,8 @@
-// Weapon table from the design doc ("Weapons", starting stats). Only Fists is
-// reachable until the class tree lands (milestone 7), but the whole table lives
-// here so balancing has one home.
+// Weapon table from the design doc ("Weapons", starting stats). Like moomoo,
+// a player holds a primary (melee, gathers) and, once the class tree gives
+// one, a secondary (a bow, never gathers). Balancing means editing this table.
+
+import { Material, type MaterialId } from "./resources.ts";
 
 export const WeaponId = {
   Fists: 0,
@@ -18,6 +20,28 @@ export const WeaponId = {
 } as const;
 export type WeaponIdT = (typeof WeaponId)[keyof typeof WeaponId];
 
+/** "No secondary yet", on the wire and on the server. */
+export const NO_WEAPON = 255;
+
+/** What a bow shoots. The client draws each kind differently. */
+export const ProjectileKind = {
+  Arrow: 0,
+  Bolt: 1,
+  PoisonArrow: 2,
+  TurretShot: 3,
+} as const;
+
+export interface ProjectileDef {
+  readonly kind: number;
+  /** Units per second. Moomoo's arrow flies at 1.6 units per ms. */
+  readonly speed: number;
+  /** Arrows per shot, fanned out `spread` radians apart (the triple crossbow). */
+  readonly count: number;
+  readonly spread: number;
+  readonly poisonDps?: number;
+  readonly poisonSeconds?: number;
+}
+
 export interface WeaponDef {
   readonly name: string;
   readonly slot: "primary" | "secondary";
@@ -32,12 +56,26 @@ export interface WeaponDef {
   readonly toolTier: number;
   /** Knockback applied to players it hits, in world units. */
   readonly knockback: number;
+  /** Paid per shot (bows). */
+  readonly cost: readonly { readonly material: MaterialId; readonly amount: number }[];
+  readonly projectile?: ProjectileDef;
 }
 
 const melee = (name: string, damage: number, reloadMs: number, range: number, gather: number, toolTier: number, knockback = 20): WeaponDef =>
-  ({ name, slot: "primary", damage, reloadMs, range, gather, toolTier, knockback });
-const bow = (name: string, damage: number, reloadMs: number, range: number): WeaponDef =>
-  ({ name, slot: "secondary", damage, reloadMs, range, gather: 0, toolTier: 0, knockback: 0 });
+  ({ name, slot: "primary", damage, reloadMs, range, gather, toolTier, knockback, cost: [] });
+
+const W = Material.Wood, I = Material.Iron;
+const bow = (
+  name: string, damage: number, reloadMs: number, range: number,
+  wood: number, iron: number, projectile: ProjectileDef,
+): WeaponDef => ({
+  name, slot: "secondary", damage, reloadMs, range, gather: 0, toolTier: 0, knockback: 0,
+  cost: iron > 0 ? [{ material: W, amount: wood }, { material: I, amount: iron }] : [{ material: W, amount: wood }],
+  projectile,
+});
+
+const arrow: ProjectileDef = { kind: ProjectileKind.Arrow, speed: 1600, count: 1, spread: 0 };
+const bolt: ProjectileDef = { kind: ProjectileKind.Bolt, speed: 2500, count: 1, spread: 0 };
 
 export const WEAPONS: readonly WeaponDef[] = [
   melee("Fists", 15, 250, 55, 1, 1, 15),
@@ -47,11 +85,12 @@ export const WEAPONS: readonly WeaponDef[] = [
   melee("Double axe", 42, 400, 80, 3, 4),
   melee("Short katana", 38, 280, 85, 1, 3),
   melee("Katana", 45, 280, 95, 1, 4),
-  bow("Normal bow", 25, 600, 800),
-  bow("Large bow", 35, 700, 1000),
-  bow("Crossbow", 50, 1200, 1000),
-  bow("Triple crossbow", 50, 1400, 1000),
-  bow("Poisonous bow", 20, 300, 800),
+  bow("Normal bow", 25, 600, 800, 4, 0, arrow),
+  bow("Large bow", 35, 700, 1000, 5, 0, { ...arrow, speed: 1800 }),
+  bow("Crossbow", 50, 1200, 1000, 5, 1, bolt),
+  // Three bolts for the price of one, in a 20 degree fan.
+  bow("Triple crossbow", 50, 1400, 1000, 5, 1, { ...bolt, count: 3, spread: (10 * Math.PI) / 180 }),
+  bow("Poisonous bow", 20, 300, 800, 4, 1, { kind: ProjectileKind.PoisonArrow, speed: 1600, count: 1, spread: 0, poisonDps: 4, poisonSeconds: 4 }),
 ];
 
 /** Melee hits land inside this cone in front of the player (moomoo's gather angle). */

@@ -6,9 +6,10 @@
 // the past, blending between the two snapshots around that moment.
 
 import {
-  BASE_MAX_XP, DT_MS, HELD_WEAPON, INTERP_DELAY_MS, MATERIAL_COUNT, PLAYER_MAX_HP, PlayerFlag,
-  STARTING_ITEMS, lerp, lerpAngle,
-  type LeaderboardEntry, type PlayerState, type SnapshotMsg, type StatsMsg, type UpgradesMsg,
+  BASE_MAX_XP, ClassId, DT_MS, GROUP_LIMITS, HELD_WEAPON, INTERP_DELAY_MS, MATERIAL_COUNT, NO_STATIC,
+  NO_WEAPON, PLAYER_MAX_HP, PlayerFlag, STARTING_ITEMS, WeaponId, lerp, lerpAngle,
+  type LeaderboardEntry, type PlayerState, type ProjectileAddMsg, type SnapshotMsg, type StatsMsg,
+  type UpgradesMsg,
 } from "@upperworld/shared";
 
 export interface StaticObject {
@@ -34,6 +35,7 @@ export interface RenderPlayer {
   hpPercent: number;
   weapon: number;
   held: number;
+  cls: number;
   name: string;
   skin: number;
   /** Server time (ms) of this player's most recent swing, and which hand. */
@@ -54,6 +56,19 @@ export interface FloatingText {
   born: number;
 }
 
+/** An arrow in flight. The server told us once where and when it was fired; we move it. */
+export interface ProjectileObject {
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  kind: number;
+  /** Server time (ms) it was fired. */
+  start: number;
+  /** Distance after which it disappears: its range, or where the server says it hit. */
+  stopAt: number;
+}
+
 const MAX_BUFFERED = 40;
 
 export class GameState {
@@ -64,12 +79,15 @@ export class GameState {
   private readonly infos = new Map<number, { name: string; skin: number }>();
   private readonly swings = new Map<number, { time: number; hand: number }>();
   readonly statics = new Map<number, StaticObject>();
+  readonly projectiles = new Map<number, ProjectileObject>();
   readonly texts: FloatingText[] = [];
 
   stats: StatsMsg = {
     hp: PLAYER_MAX_HP, maxHp: PLAYER_MAX_HP, age: 1, xp: 0, maxXp: BASE_MAX_XP, kills: 0,
     materials: new Array<number>(MATERIAL_COUNT).fill(0),
     items: [...STARTING_ITEMS],
+    primary: WeaponId.Fists, secondary: NO_WEAPON, cls: ClassId.None,
+    placed: new Array<number>(GROUP_LIMITS.length).fill(0),
   };
   upgrades: UpgradesMsg = { points: 0, options: [] };
   leaderboard: LeaderboardEntry[] = [];
@@ -146,6 +164,7 @@ export class GameState {
         hpPercent: pb.hpPercent,
         weapon: pb.weapon,
         held: pb.held,
+        cls: pb.cls,
         name: info?.name ?? "",
         skin: info?.skin ?? 0,
         swingTime: swing?.time ?? -1e9,
@@ -153,6 +172,22 @@ export class GameState {
       });
     }
     return out;
+  }
+
+  onProjectileAdd(m: ProjectileAddMsg): void {
+    this.projectiles.set(m.id, {
+      x: m.x, y: m.y, angle: m.angle, speed: m.speed, kind: m.kind, start: m.tick * DT_MS, stopAt: m.range,
+    });
+    // Turn the turret that fired toward its target.
+    if (m.turretId !== NO_STATIC) {
+      const t = this.statics.get(m.turretId);
+      if (t) t.angle = m.angle;
+    }
+  }
+
+  onProjectileRemove(id: number, traveled: number): void {
+    const p = this.projectiles.get(id);
+    if (p) p.stopAt = Math.min(p.stopAt, traveled);
   }
 
   /** Damage (white) or healing (green, negative amount) number. */
@@ -168,6 +203,7 @@ export class GameState {
   reset(): void {
     this.snapshots.length = 0;
     this.statics.clear();
+    this.projectiles.clear();
     this.infos.clear();
     this.swings.clear();
     this.clockOffset = null;

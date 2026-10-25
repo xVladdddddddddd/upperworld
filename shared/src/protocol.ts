@@ -31,6 +31,12 @@ export const ServerMsg = {
   Upgrades: 8,
   /** A short message for the player, e.g. "Wall limit reached". */
   Notice: 9,
+  /**
+   * Arrows fly in straight lines, so they are sent once, when fired, and the
+   * client moves them itself (moomoo does the same). Remove says where it stopped.
+   */
+  ProjectileAdd: 10,
+  ProjectileRemove: 11,
 } as const;
 
 /** Bits of Input.move. */
@@ -52,6 +58,7 @@ export interface JoinMsg { name: string; skin: number }
 export interface InputMsg { move: number; aim: number; buttons: number }
 /** `item` is an ItemId, or HELD_WEAPON. */
 export interface SelectItemMsg { item: number }
+/** `item` is a card id: an ItemId, or CLASS_CARD_BASE + a class card. */
 export interface ChooseUpgradeMsg { item: number }
 
 export type ClientMessage =
@@ -104,14 +111,15 @@ export interface WelcomeMsg { playerId: number; mapSize: number; tickRate: numbe
 export interface PlayerInfoLike { id: number; name: string; skin: number }
 export interface PlayerStateLike {
   id: number; x: number; y: number; angle: number;
-  hp: number; maxHp: number; weapon: number; held: number; flags: number;
+  hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number;
 }
 export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number }
 
 /** One player as the client sees it. */
 export interface PlayerState {
   id: number; x: number; y: number; angle: number;
-  hpPercent: number; weapon: number; held: number; flags: number;
+  /** `weapon` is the weapon in hand; `cls` picks the class helmet. */
+  hpPercent: number; weapon: number; held: number; flags: number; cls: number;
 }
 export interface PlayerInfo { id: number; name: string; skin: number }
 /** A resource node or a building. `ownerId` is the builder's player id, 0 for nature. */
@@ -136,11 +144,28 @@ export interface StatsMsg {
   materials: number[];
   /** Hotbar items the player owns (ItemIds). */
   items: number[];
+  /** Weapon ids; secondary is NO_WEAPON until the class tree gives a bow. */
+  primary: number;
+  secondary: number;
+  cls: number;
+  /** How many buildings of each ItemGroup you have placed, for "3 / 30" on hover. */
+  placed: number[];
 }
 
 export interface StaticHitMsg { id: number; angle: number; blocked: boolean }
 export interface UpgradesMsg { points: number; options: number[] }
 export interface NoticeMsg { text: string }
+export interface ProjectileAddMsg {
+  id: number;
+  /** Server tick it was fired on, so the client can place it on its own timeline. */
+  tick: number;
+  x: number; y: number; angle: number;
+  speed: number; range: number; kind: number;
+  /** The turret that fired it (to turn its barrel), or NO_STATIC. */
+  turretId: number;
+}
+export interface ProjectileRemoveMsg { id: number; traveled: number }
+export const NO_STATIC = 65535;
 export interface DamageTextMsg { x: number; y: number; amount: number }
 export interface DiedMsg { killer: string }
 export interface LeaderboardEntry { id: number; name: string; score: number }
@@ -154,7 +179,9 @@ export type ServerMessage =
   | ({ type: typeof ServerMsg.Died } & DiedMsg)
   | { type: typeof ServerMsg.Leaderboard; entries: LeaderboardEntry[] }
   | ({ type: typeof ServerMsg.Upgrades } & UpgradesMsg)
-  | ({ type: typeof ServerMsg.Notice } & NoticeMsg);
+  | ({ type: typeof ServerMsg.Notice } & NoticeMsg)
+  | ({ type: typeof ServerMsg.ProjectileAdd } & ProjectileAddMsg)
+  | ({ type: typeof ServerMsg.ProjectileRemove } & ProjectileRemoveMsg);
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Welcome).u16(m.playerId).u16(m.mapSize).u8(m.tickRate).finish();
@@ -175,7 +202,7 @@ export function encodeSnapshot(
   for (const p of players) {
     w.u16(p.id).u16(pos(p.x)).u16(pos(p.y)).u8(quantizeAngle(p.angle))
       .u8(Math.ceil((clamp(p.hp, 0, p.maxHp) / p.maxHp) * 100))
-      .u8(p.weapon).u8(p.held).u8(p.flags);
+      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls);
   }
   w.u16(adds.length);
   for (const s of adds) {
@@ -192,6 +219,8 @@ export function encodeStats(w: BinaryWriter, m: StatsMsg): Uint8Array {
   for (let i = 0; i < MATERIAL_COUNT; i++) w.u32(Math.floor(m.materials[i] ?? 0));
   w.u8(m.items.length);
   for (const id of m.items) w.u8(id);
+  w.u8(m.primary).u8(m.secondary).u8(m.cls).u8(m.placed.length);
+  for (const n of m.placed) w.u8(n);
   return w.finish();
 }
 
@@ -223,6 +252,22 @@ export function encodeNotice(w: BinaryWriter, m: NoticeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Notice).string(m.text).finish();
 }
 
+/** Projectile angles get 16 bits: one byte would be 25 units off at 1000 range. */
+const angle16 = (a: number) => Math.round((((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * 65536) & 0xffff;
+const unangle16 = (v: number) => {
+  const a = (v / 65536) * 2 * Math.PI;
+  return a > Math.PI ? a - 2 * Math.PI : a;
+};
+
+export function encodeProjectileAdd(w: BinaryWriter, m: ProjectileAddMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.ProjectileAdd).u16(m.id).u32(m.tick).u16(pos(m.x)).u16(pos(m.y))
+    .u16(angle16(m.angle)).u16(Math.round(m.speed)).u16(Math.round(m.range)).u8(m.kind).u16(m.turretId).finish();
+}
+
+export function encodeProjectileRemove(w: BinaryWriter, m: ProjectileRemoveMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.ProjectileRemove).u16(m.id).u16(Math.round(m.traveled)).finish();
+}
+
 export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessage {
   const r = new BinaryReader(data);
   const type = r.u8();
@@ -237,7 +282,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u8(); n > 0; n--) {
         players.push({
           id: r.u16(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()),
-          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(),
+          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(),
         });
       }
       const staticAdds: StaticState[] = [];
@@ -257,7 +302,10 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let i = 0; i < MATERIAL_COUNT; i++) materials.push(r.u32());
       const items: number[] = [];
       for (let n = r.u8(); n > 0; n--) items.push(r.u8());
-      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items };
+      const primary = r.u8(), secondary = r.u8(), cls = r.u8();
+      const placed: number[] = [];
+      for (let n = r.u8(); n > 0; n--) placed.push(r.u8());
+      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed };
     }
     case ServerMsg.StaticHit:
       return { type, id: r.u16(), angle: dequantizeAngle(r.u8()), blocked: r.u8() === 1 };
@@ -278,6 +326,13 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
     }
     case ServerMsg.Notice:
       return { type, text: r.string() };
+    case ServerMsg.ProjectileAdd:
+      return {
+        type, id: r.u16(), tick: r.u32(), x: r.u16(), y: r.u16(), angle: unangle16(r.u16()),
+        speed: r.u16(), range: r.u16(), kind: r.u8(), turretId: r.u16(),
+      };
+    case ServerMsg.ProjectileRemove:
+      return { type, id: r.u16(), traveled: r.u16() };
     default:
       throw new RangeError(`unknown server message ${type}`);
   }

@@ -110,13 +110,26 @@ html, body {
   transform: translateX(-50%);
   display: flex; flex-direction: column; align-items: center; gap: 8px;
 }
-#auto-attack {
+#toggles { display: flex; gap: 8px; }
+#toggles:empty { display: none; }
+.toggle {
   background: var(--panel);
   border-radius: 6px;
   padding: 4px 10px;
   font-size: 15px;
 }
 #hotbar { display: flex; gap: 8px; pointer-events: auto; }
+#tooltip {
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 6px 12px;
+  text-align: center;
+  max-width: 260px;
+}
+#tooltip .tip-name { font-size: 17px; }
+#tooltip .tip-desc { font-size: 13px; opacity: 0.85; }
+#tooltip .tip-count { font-size: 14px; margin-top: 2px; }
+#tooltip .tip-count.full { color: #ff8a80; }
 .slot {
   width: 66px; height: 66px;
   border-radius: 8px;
@@ -154,6 +167,9 @@ html, body {
 .card img { width: 56px; height: 56px; }
 .card-name { font-size: 16px; }
 .card-desc { font-size: 12px; opacity: 0.8; }
+/* Class picks use the calling-card look from the weapon cards: cream, dark border, script font. */
+.card.class-card { border-width: 4px; background: #f3e6c4; }
+.card.class-card .card-name { font-family: "Brush Script MT", "Segoe Script", cursive; font-size: 22px; }
 
 #notice {
   position: absolute; top: 38%; left: 50%;

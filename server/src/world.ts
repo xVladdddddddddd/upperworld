@@ -4,18 +4,19 @@
 // 20 times per second.
 
 import {
-  BinaryWriter, Biome, Button, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_WEAPON, ITEMS, MAP_SIZE,
-  MAX_NAME_LENGTH, MELEE_ARC, Material, Move, PLAYER_ACCEL, PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag,
-  RESOURCES, RIVER_BOTTOM, RIVER_CURRENT, RIVER_SPEED_MULT, RIVER_TOP, SKIN_COLORS, SNOW_SPEED_MULT,
-  TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS, XP_GROWTH, angleDiff, biomeAt, clamp, encodeDamageText,
-  encodeDied, encodeLeaderboard, encodeNotice, encodeSnapshot, encodeStaticHit, encodeStats,
+  BinaryWriter, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
+  ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, Move, NO_STATIC, PLAYER_ACCEL,
+  PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES, RIVER_BOTTOM, RIVER_CURRENT,
+  RIVER_SPEED_MULT, RIVER_TOP, SKIN_COLORS, SNOW_SPEED_MULT, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
+  XP_GROWTH, angleDiff, biomeAt, clamp, encodeDamageText, encodeDied, encodeLeaderboard, encodeNotice,
+  encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, encodeStats,
   encodeUpgrades, encodeWelcome, isBuilding,
   type ItemIdT, type JoinMsg, type LeaderboardEntry,
 } from "@upperworld/shared";
 import type { Connection } from "./connection.ts";
-import { Player, Resource, Structure, type StaticEntity } from "./entities.ts";
+import { Player, Projectile, Resource, Structure, type StaticEntity } from "./entities.ts";
 import { SpatialGrid } from "./grid.ts";
-import { chooseUpgrade, grantAgeUp, upgradeOptions } from "./progression.ts";
+import { chooseUpgrade, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
 import { generateResources } from "./worldgen.ts";
 
 /** Grid cell size: about four player diameters (see "Spatial partitioning" in the plan). */
@@ -35,6 +36,8 @@ const SPIKE_KNOCKBACK = 450;
 const PAD_COOLDOWN_TICKS = 10;
 /** A pad or trap triggers when your centre is this close to its centre, as a fraction of its size. */
 const PAD_TRIGGER = 0.75;
+/** Turret shots fly at moomoo's 1.5 units per ms. */
+const TURRET_SHOT_SPEED = 1500;
 
 export interface WorldOptions {
   seed?: number;
@@ -51,6 +54,7 @@ export class World {
   readonly players = new Map<number, Player>();
   readonly resources: Resource[];
   readonly structures = new Map<number, Structure>();
+  readonly projectiles = new Map<number, Projectile>();
 
   /**
    * Every static entity by id: a flat array, like a C++ vector indexed by id.
@@ -66,6 +70,7 @@ export class World {
   private readonly playerGrid = new SpatialGrid(MAP_SIZE, CELL_SIZE);
 
   private nextPlayerId = 1;
+  private nextProjectileId = 1;
   private nextStructureId: number;
   private readonly rand: () => number;
   /** Reused for every outgoing message; finish() copies the bytes out. */
@@ -134,8 +139,12 @@ export class World {
   }
 
   /** Tribes arrive in milestone 9; until then only you are your own ally. */
+  private allied(a: number, b: number): boolean {
+    return a === b;
+  }
+
   private isAlly(ownerId: number, p: Player): boolean {
-    return ownerId === p.id;
+    return this.allied(ownerId, p.id);
   }
 
   // ------------------------------------------------------------------ the tick
@@ -182,8 +191,13 @@ export class World {
 
   /** Switching items, moomoo style: selecting what you already hold puts it away. */
   private select(p: Player, item: number): void {
-    if (item === HELD_WEAPON || p.held === item) p.held = HELD_WEAPON;
-    else if (p.items.includes(item as ItemIdT)) p.held = item;
+    if (item === HELD_SECONDARY) {
+      if (hasSecondary(p)) p.held = HELD_SECONDARY;
+    } else if (item === HELD_WEAPON || p.held === item) {
+      p.held = HELD_WEAPON;
+    } else if (p.items.includes(item as ItemIdT)) {
+      p.held = item;
+    }
   }
 
   private spawn(conn: Connection, join: JoinMsg): void {
@@ -191,7 +205,7 @@ export class World {
     const name = join.name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_NAME_LENGTH) || "unknown";
     const skin = clamp(join.skin | 0, 0, SKIN_COLORS.length - 1);
     const p = new Player(conn.id, name, skin);
-    if (this.sandbox) for (const m of [Material.Wood, Material.Food, Material.Stone]) p.materials[m] = 5000;
+    if (this.sandbox) for (const m of [Material.Wood, Material.Food, Material.Stone, Material.Iron]) p.materials[m] = 5000;
     const pad = [...(this.owned.get(conn.id) ?? [])].find((s) => s.def.spawnPoint);
     if (pad) {
       p.x = pad.x;
@@ -250,7 +264,7 @@ export class World {
       }
 
       const biome = biomeAt(p.y);
-      let speed = PLAYER_SPEED;
+      let speed = PLAYER_SPEED * CLASSES[p.cls].speedMult;
       if (biome === Biome.Snow) speed *= SNOW_SPEED_MULT;
       if (biome === Biome.River) speed *= RIVER_SPEED_MULT;
 
@@ -358,6 +372,10 @@ export class World {
   /** A player stands on a pad or trap. */
   private touchPad(p: Player, s: Structure): void {
     const def = s.def;
+    if (def.platform) {
+      p.platformTick = this.tickNo;
+      return;
+    }
     if (def.trap) {
       if (!this.isAlly(s.ownerId, p) && !p.trappedBy) {
         p.trappedBy = s.id;
@@ -388,13 +406,23 @@ export class World {
     }
   }
 
-  /** Phase 4: swings, gathering, eating, building. */
+  /** Phase 4: arrows in flight, then swings, shots, gathering, eating, building, turrets. */
   private combat(): void {
+    // Move what is already flying first, so a shot fired this tick starts
+    // moving next tick, which is what the client assumes when it draws it.
+    for (const pr of this.projectiles.values()) {
+      if (this.flyProjectile(pr)) this.removeProjectile(pr);
+    }
+
     for (const p of this.players.values()) {
-      if (p.reloadTicks > 0) p.reloadTicks--;
+      if (p.reloadPrimary > 0) p.reloadPrimary--;
+      if (p.reloadSecondary > 0) p.reloadSecondary--;
       if (p.hp <= 0) continue;
+      const wantsAttack = p.attacking || p.autoAttack;
       if (p.held === HELD_WEAPON) {
-        if ((p.attacking || p.autoAttack) && p.reloadTicks === 0) this.swing(p);
+        if (wantsAttack && p.reloadPrimary === 0) this.swing(p);
+      } else if (p.held === HELD_SECONDARY) {
+        if (wantsAttack && p.reloadSecondary === 0) this.shoot(p);
       } else if (p.attacking) {
         // Only a real click uses an item; auto attack never does.
         const def = ITEMS[p.held];
@@ -402,6 +430,175 @@ export class World {
         else this.eat(p, p.held as ItemIdT);
       }
     }
+
+    this.fireTurrets();
+  }
+
+  /** A bow shot: pays its ammo, then fires one or more arrows from the player's edge. */
+  private shoot(p: Player): void {
+    const w = WEAPONS[p.secondary];
+    const proj = w.projectile!;
+    if (!w.cost.every((c) => p.materials[c.material] >= c.amount)) {
+      // Only complain about a real click, not every tick of auto attack.
+      if (p.attacking) this.notice(p, `Not enough ${w.cost.map((c) => MATERIAL_NAMES[c.material].toLowerCase()).join(" or ")}`);
+      p.reloadSecondary = reloadTicks(p, p.secondary, DT_MS);
+      return;
+    }
+    for (const c of w.cost) p.materials[c.material] -= c.amount;
+    p.statsDirty = true;
+    p.reloadSecondary = reloadTicks(p, p.secondary, DT_MS);
+    p.flags |= PlayerFlag.Swing;
+
+    const range = w.range * CLASSES[p.cls].rangeMult;
+    // Standing on a platform this tick or last lets arrows clear walls.
+    const high = this.tickNo - p.platformTick <= 1;
+    for (let i = 0; i < proj.count; i++) {
+      const angle = p.angle + (i - (proj.count - 1) / 2) * proj.spread;
+      this.spawnProjectile(new Projectile(
+        this.nextProjId(), proj.kind,
+        p.x + Math.cos(angle) * PLAYER_RADIUS, p.y + Math.sin(angle) * PLAYER_RADIUS,
+        angle, proj.speed, range, w.damage, p.id, p.name, high,
+        proj.poisonDps ?? 0, proj.poisonSeconds ?? 0,
+      ), NO_STATIC);
+    }
+  }
+
+  /** Turrets shoot the nearest enemy in range, over walls, like moomoo's. */
+  private fireTurrets(): void {
+    for (const s of this.structures.values()) {
+      const t = s.def.turret;
+      if (!t) continue;
+      if (s.reloadTicks > 0) {
+        s.reloadTicks--;
+        continue;
+      }
+      this.nearby.length = 0;
+      this.playerGrid.query(s.x - t.range, s.y - t.range, s.x + t.range, s.y + t.range, this.nearby);
+      let target: Player | null = null;
+      let best = t.range * t.range;
+      for (const id of this.nearby) {
+        const q = this.players.get(id);
+        if (!q || q.hp <= 0 || this.isAlly(s.ownerId, q)) continue;
+        const d2 = (q.x - s.x) ** 2 + (q.y - s.y) ** 2;
+        if (d2 < best) {
+          best = d2;
+          target = q;
+        }
+      }
+      if (!target) continue;
+      s.reloadTicks = Math.round(t.reloadMs / DT_MS);
+      const angle = Math.atan2(target.y - s.y, target.x - s.x);
+      const owner = this.players.get(s.ownerId);
+      this.spawnProjectile(new Projectile(
+        this.nextProjId(), ProjectileKind.TurretShot,
+        s.x + Math.cos(angle) * s.size, s.y + Math.sin(angle) * s.size,
+        angle, TURRET_SHOT_SPEED, t.range, t.damage, s.ownerId, owner?.name ?? "a turret", true, 0, 0,
+      ), s.id);
+    }
+  }
+
+  private nextProjId(): number {
+    while (this.projectiles.has(this.nextProjectileId)) this.nextProjectileId = (this.nextProjectileId % 65535) + 1;
+    const id = this.nextProjectileId;
+    this.nextProjectileId = (this.nextProjectileId % 65535) + 1;
+    return id;
+  }
+
+  /** Registers a projectile and tells every client whose view its whole path crosses. */
+  private spawnProjectile(pr: Projectile, turretId: number): void {
+    this.projectiles.set(pr.id, pr);
+    const ex = pr.x + Math.cos(pr.angle) * pr.range;
+    const ey = pr.y + Math.sin(pr.angle) * pr.range;
+    const minX = Math.min(pr.x, ex), maxX = Math.max(pr.x, ex);
+    const minY = Math.min(pr.y, ey), maxY = Math.max(pr.y, ey);
+    const msg = encodeProjectileAdd(this.writer, {
+      id: pr.id, tick: this.tickNo, x: pr.x, y: pr.y, angle: pr.angle,
+      speed: pr.speed, range: pr.range, kind: pr.kind, turretId,
+    });
+    const hw = VIEW_WIDTH / 2 + VIEW_MARGIN;
+    const hh = VIEW_HEIGHT / 2 + VIEW_MARGIN;
+    for (const c of this.connections) {
+      const cx = c.player ? c.player.x : c.viewX;
+      const cy = c.player ? c.player.y : c.viewY;
+      if (maxX < cx - hw || minX > cx + hw || maxY < cy - hh || minY > cy + hh) continue;
+      pr.seenBy.push(c.id);
+      c.send(msg);
+    }
+  }
+
+  private removeProjectile(pr: Projectile): void {
+    this.projectiles.delete(pr.id);
+    const msg = encodeProjectileRemove(this.writer, { id: pr.id, traveled: pr.traveled });
+    for (const c of this.connections) if (pr.seenBy.includes(c.id)) c.send(msg);
+  }
+
+  /**
+   * Moves a projectile one tick. Arrows travel 80+ units per tick, more than a
+   * player is wide, so instead of checking only the end point we sweep the
+   * segment and take the first thing it crosses (continuous collision).
+   * Returns true when it stops.
+   */
+  private flyProjectile(pr: Projectile): boolean {
+    const step = Math.min(pr.speed * DT, pr.range - pr.traveled);
+    const dx = Math.cos(pr.angle) * step;
+    const dy = Math.sin(pr.angle) * step;
+    const x0 = Math.min(pr.x, pr.x + dx), x1 = Math.max(pr.x, pr.x + dx);
+    const y0 = Math.min(pr.y, pr.y + dy), y1 = Math.max(pr.y, pr.y + dy);
+
+    let bestT = Infinity;
+    let hitPlayer: Player | null = null;
+    let hitStatic: StaticEntity | null = null;
+
+    this.nearby.length = 0;
+    this.playerGrid.query(x0 - PLAYER_RADIUS, y0 - PLAYER_RADIUS, x1 + PLAYER_RADIUS, y1 + PLAYER_RADIUS, this.nearby);
+    for (const id of this.nearby) {
+      const q = this.players.get(id);
+      if (!q || q.hp <= 0 || this.isAlly(pr.ownerId, q)) continue;
+      const t = sweepCircle(pr.x, pr.y, dx, dy, q.x, q.y, PLAYER_RADIUS);
+      if (t < bestT) {
+        bestT = t;
+        hitPlayer = q;
+      }
+    }
+    if (!pr.high) {
+      this.nearby.length = 0;
+      this.staticGrid.query(x0 - 100, y0 - 100, x1 + 100, y1 + 100, this.nearby);
+      for (const id of this.nearby) {
+        const s = this.statics[id]!;
+        // Walk-over pads do not stop arrows, and you can shoot over your own buildings.
+        if (s.radius === 0 || (s instanceof Structure && this.allied(s.ownerId, pr.ownerId))) continue;
+        const t = sweepCircle(pr.x, pr.y, dx, dy, s.x, s.y, s.radius);
+        if (t < bestT) {
+          bestT = t;
+          hitStatic = s;
+          hitPlayer = null;
+        }
+      }
+    }
+
+    if (bestT > 1) {
+      pr.x += dx;
+      pr.y += dy;
+      pr.traveled += step;
+      return pr.traveled >= pr.range - 0.01;
+    }
+    pr.traveled += step * bestT;
+    if (hitPlayer) {
+      this.damage(hitPlayer, pr.damage, pr.ownerName, this.players.get(pr.ownerId) ?? null);
+      if (pr.poisonDps > 0) {
+        hitPlayer.poisonDps = pr.poisonDps;
+        hitPlayer.poisonTicks = pr.poisonSeconds * TICK_RATE;
+        hitPlayer.poisonBy = pr.ownerName;
+      }
+    } else if (hitStatic) {
+      if (hitStatic instanceof Structure && hitStatic.breakable) {
+        hitStatic.hp -= pr.damage;
+        if (hitStatic.hp <= 0) this.broken.push(hitStatic);
+      }
+      const msg = encodeStaticHit(this.writer, { id: hitStatic.id, angle: pr.angle, blocked: false });
+      for (const c of this.connections) if (c.knownStatics.has(hitStatic.id)) c.send(msg);
+    }
+    return true;
   }
 
   private canAfford(p: Player, item: ItemIdT): boolean {
@@ -466,6 +663,12 @@ export class World {
     else mine.add(s);
   }
 
+  private placedCounts(ownerId: number): number[] {
+    const counts = new Array<number>(GROUP_LIMITS.length).fill(0);
+    for (const s of this.owned.get(ownerId) ?? []) counts[s.def.group]++;
+    return counts;
+  }
+
   /** Moomoo's rule: nothing may overlap, and enemy blockers keep a zone clear. */
   private placementFree(p: Player, x: number, y: number, scale: number): boolean {
     const reach = scale + 400; // covers the largest blocker radius
@@ -501,6 +704,8 @@ export class World {
     this.structures.delete(s.id);
     this.staticGrid.remove(s.id, s.x, s.y, s.size);
     this.owned.get(s.ownerId)?.delete(s);
+    const owner = this.players.get(s.ownerId);
+    if (owner) owner.statsDirty = true; // the hotbar's "placed / limit" changed
   }
 
   /**
@@ -510,8 +715,8 @@ export class World {
    * other players take damage and knockback.
    */
   private swing(p: Player): void {
-    const w = WEAPONS[p.weapon];
-    p.reloadTicks = Math.max(1, Math.round(w.reloadMs / DT_MS));
+    const w = WEAPONS[p.primary];
+    p.reloadPrimary = reloadTicks(p, p.primary, DT_MS);
     p.flags |= PlayerFlag.Swing;
     const reach = PLAYER_RADIUS + w.range;
     const halfArc = MELEE_ARC / 2;
@@ -702,6 +907,7 @@ export class World {
         conn.send(encodeStats(this.writer, {
           hp: Math.max(0, p.hp), maxHp: p.maxHp, age: p.age, xp: p.xp, maxXp: p.maxXp,
           kills: p.kills, materials: p.materials, items: p.items,
+          primary: p.primary, secondary: p.secondary, cls: p.cls, placed: this.placedCounts(p.id),
         }));
       }
       if (p && p.upgradesDirty) {
@@ -721,4 +927,22 @@ export class World {
     const msg = encodeLeaderboard(this.writer, top);
     for (const c of this.connections) c.send(msg);
   }
+}
+
+/**
+ * First t in [0, 1] where the segment from (px, py) along (dx, dy) touches the
+ * circle at (cx, cy) with radius r; Infinity if it never does. Solves the
+ * quadratic |P + tD - C|^2 = r^2, as in any geometry library.
+ */
+export function sweepCircle(px: number, py: number, dx: number, dy: number, cx: number, cy: number, r: number): number {
+  const fx = px - cx;
+  const fy = py - cy;
+  const c = fx * fx + fy * fy - r * r;
+  if (c <= 0) return 0; // starts inside
+  const a = dx * dx + dy * dy;
+  const b = 2 * (fx * dx + fy * dy);
+  const disc = b * b - 4 * a * c;
+  if (a === 0 || disc < 0) return Infinity;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t >= 0 && t <= 1 ? t : Infinity;
 }

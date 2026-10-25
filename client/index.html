@@ -15,7 +15,11 @@
       <div id="leaderboard" class="panel"><div class="panel-title">Leaderboard</div><ol id="leaderboard-list"></ol></div>
       <canvas id="minimap" width="160" height="160"></canvas>
       <div id="bottom">
-        <div id="auto-attack" class="hidden">Auto attack on (E)</div>
+        <div id="tooltip" class="hidden"></div>
+        <div id="toggles">
+          <div id="auto-attack" class="toggle hidden">Auto attack on (E)</div>
+          <div id="lock-aim" class="toggle hidden">Rotation locked (X)</div>
+        </div>
         <div id="hotbar"></div>
         <div id="age-bar"><div id="age-fill"></div><span id="age-text">Age 1</span></div>
       </div>
@@ -31,7 +35,7 @@
         <input id="name-input" maxlength="16" placeholder="Enter name" autocomplete="off" spellcheck="false" />
         <div id="skins"></div>
         <button id="play-button" disabled>Connecting…</button>
-        <p class="hint">WASD to move · mouse to aim · click or space to hit · E auto attack · 1–9 items · Q food</p>
+        <p class="hint">WASD to move · mouse to aim · click or space to hit · E auto attack · X lock rotation · 1–9 weapons and items · Q food</p>
       </div>
     </div>
 

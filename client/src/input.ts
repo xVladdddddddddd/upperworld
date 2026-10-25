@@ -18,6 +18,9 @@ export class Input {
   private aim = 0;
   /** Moomoo's E: keep swinging without holding the button. */
   autoAttack = false;
+  /** X: keep facing the same way while the mouse moves (the aim sent is frozen). */
+  lockAim = false;
+  private lockedAim = 0;
   /** Set by main.ts: whether gameplay keys should do anything (false while the menu is open). */
   enabled = false;
   /** Number keys: 0 = weapon, 1.. = items in hotbar order. */
@@ -25,6 +28,7 @@ export class Input {
   /** Q: moomoo's quick food key. */
   onFood: () => void = () => {};
   onAutoAttackChange: (on: boolean) => void = () => {};
+  onLockAimChange: (on: boolean) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -39,6 +43,10 @@ export class Input {
       } else if (!e.repeat && e.code === "KeyE") {
         this.autoAttack = !this.autoAttack;
         this.onAutoAttackChange(this.autoAttack);
+      } else if (!e.repeat && e.code === "KeyX") {
+        this.lockAim = !this.lockAim;
+        this.lockedAim = this.aim;
+        this.onLockAimChange(this.lockAim);
       } else if (!e.repeat && e.code === "KeyQ") {
         this.onFood();
       } else if (!e.repeat && /^Digit[1-9]$/.test(e.code)) {
@@ -73,10 +81,11 @@ export class Input {
   }
 
   current(): InputMsg {
-    if (!this.enabled) return { move: 0, aim: this.aim, buttons: 0 };
+    const aim = this.lockAim ? this.lockedAim : this.aim;
+    if (!this.enabled) return { move: 0, aim, buttons: 0 };
     return {
       move: this.move,
-      aim: this.aim,
+      aim,
       buttons: (this.mouseDown || this.spaceDown ? Button.Attack : 0) | (this.autoAttack ? Button.AutoAttack : 0),
     };
   }
