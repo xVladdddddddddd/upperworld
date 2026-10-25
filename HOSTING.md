@@ -101,7 +101,7 @@ anything). Open it yourself too and you will all be in the same world. If the
 link says it can't be found, wait half a minute and refresh; new links take a
 moment to reach everyone.
 
-To check how many people are on, open `<your link>/health`.
+To check how many people are on, open `<your link>/health`. The main menu shows the same count next to the server.
 
 ## Stopping it
 

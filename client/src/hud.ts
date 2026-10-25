@@ -1,8 +1,8 @@
-// The HTML overlay: menu, hotbar, materials, age bar, leaderboard, minimap.
+// The in-game HTML overlay: hotbar, materials, age bar, leaderboard, minimap.
 // HTML is easier than canvas for text and buttons, and the browser lays it out.
 
 import {
-  ARENA, GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON, SKIN_COLORS,
+  ARENA, GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON,
   ItemId, SETTLEMENT_ITEMS, SKINS, WEAPONS, biomeAt, nextSkin, classCard, isBuilding, isClassCard, settlementUnlocked,
   type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
@@ -20,11 +20,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const ALWAYS_SHOWN = 4;
 
 export class Hud {
-  private readonly menu = $("menu");
   private readonly hud = $("hud");
-  private readonly nameInput = $<HTMLInputElement>("name-input");
-  private readonly playButton = $<HTMLButtonElement>("play-button");
-  private readonly deathText = $("death-text");
   private readonly materials = $("materials");
   private readonly ageFill = $("age-fill");
   private readonly ageText = $("age-text");
@@ -54,68 +50,17 @@ export class Hud {
   private itemsKey = "";
   private readonly minimap = $<HTMLCanvasElement>("minimap");
   private minimapBg: HTMLCanvasElement;
-  private skin = 0;
 
-  onPlay: (name: string, skin: number) => void = () => {};
   onSelect: (item: number) => void = () => {};
   onChooseUpgrade: (item: number) => void = () => {};
 
   constructor() {
-    try {
-      this.nameInput.value = localStorage.getItem("name") ?? "";
-      this.skin = Number(localStorage.getItem("skin") ?? 0) || 0;
-    } catch {
-      // Storage can be blocked (private mode); the defaults are fine.
-    }
-
-    const skins = $("skins");
-    SKIN_COLORS.forEach((color, i) => {
-      const el = document.createElement("div");
-      el.className = "skin" + (i === this.skin ? " selected" : "");
-      el.style.background = color;
-      el.onclick = () => {
-        this.skin = i;
-        skins.querySelectorAll(".skin").forEach((s, j) => s.classList.toggle("selected", j === i));
-      };
-      skins.appendChild(el);
-    });
-
-    const play = () => {
-      if (this.playButton.disabled) return;
-      const name = this.nameInput.value.trim();
-      try {
-        localStorage.setItem("name", name);
-        localStorage.setItem("skin", String(this.skin));
-      } catch {
-        // ignore
-      }
-      this.onPlay(name, this.skin);
-    };
-    this.playButton.onclick = play;
-    this.nameInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") play();
-    });
-
     this.minimapBg = this.drawMinimapBackground();
   }
 
-  setConnected(connected: boolean): void {
-    this.playButton.disabled = !connected;
-    this.playButton.textContent = connected ? "Enter game" : "Connecting…";
-  }
-
-  showMenu(deathMessage: string | null): void {
-    this.menu.classList.remove("hidden");
-    this.hud.classList.add("hidden");
-    this.deathText.classList.toggle("hidden", !deathMessage);
-    this.deathText.textContent = deathMessage ?? "";
-    this.nameInput.focus();
-  }
-
-  showGame(): void {
-    this.menu.classList.add("hidden");
-    this.hud.classList.remove("hidden");
-    this.nameInput.blur();
+  /** The HUD shows while you play; the menu (menu.ts) covers the rest. */
+  setVisible(visible: boolean): void {
+    this.hud.classList.toggle("hidden", !visible);
   }
 
   /** The weapon a slot value stands for, or null for an item. */

@@ -15,9 +15,10 @@ export class Network {
   onClose: (reason: string) => void = () => {};
   onMessage: (msg: ServerMessage) => void = () => {};
 
-  connect(): void {
-    const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${scheme}://${location.host}/ws`);
+  /** `url` is the server's socket address; see socketUrl in servers.ts. */
+  connect(url: string): void {
+    this.disconnect();
+    const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     ws.onopen = () => this.onOpen();
     ws.onclose = (e) => this.onClose(e.reason);
@@ -29,6 +30,14 @@ export class Network {
       }
     };
     this.ws = ws;
+  }
+
+  /** Closes the socket without calling onClose, e.g. to switch servers. */
+  disconnect(): void {
+    if (!this.ws) return;
+    this.ws.onopen = this.ws.onclose = this.ws.onmessage = null;
+    this.ws.close();
+    this.ws = null;
   }
 
   get connected(): boolean {

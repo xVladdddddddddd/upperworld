@@ -39,16 +39,49 @@
       <div id="notice" class="hidden"></div>
     </div>
 
-    <div id="menu">
-      <h1>Upperworld</h1>
-      <div id="menu-card">
-        <p id="death-text" class="hidden"></p>
-        <input id="name-input" maxlength="16" placeholder="Enter name" autocomplete="off" spellcheck="false" />
-        <div id="skins"></div>
-        <button id="play-button" disabled>Connecting…</button>
-        <p class="hint">WASD to move · mouse to aim · click or space to hit · E auto attack · X lock rotation · F lead an animal or open your chest · T tribes · H hats · Enter chat · B settlement pieces (age 6) · 1–9 weapons and items · Q food</p>
+    <div id="menu" class="hidden">
+      <!-- The logo is drawn here rather than shipped as an image, in the same flat style as the game. -->
+      <svg id="logo" viewBox="-10 0 650 210" role="img" aria-label="Upperworld">
+        <g stroke="#4a4a4a" stroke-width="6" stroke-linejoin="round">
+          <circle cx="548" cy="52" r="38" fill="#f6c445" />
+          <path d="M0 206 Q110 120 250 176 Q350 128 450 166 Q540 118 626 206 Z" fill="#8bc373" />
+          <path d="M170 206 Q280 150 400 206 Z" fill="#6fa35a" />
+          <rect x="33" y="132" width="14" height="36" rx="4" fill="#896c4b" />
+          <circle cx="40" cy="120" r="26" fill="#5d9e48" />
+          <circle cx="560" cy="170" r="15" fill="#a9a9a9" />
+        </g>
+        <text x="320" y="128" text-anchor="middle" font-size="92" fill="#fff" stroke="#4a4a4a" stroke-width="12" paint-order="stroke" stroke-linejoin="round">UPPERWORLD</text>
+        <text x="320" y="190" text-anchor="middle" font-size="34" fill="#fff59d" stroke="#4a4a4a" stroke-width="8" paint-order="stroke" stroke-linejoin="round">.io</text>
+      </svg>
+      <div id="menu-row">
+        <div id="servers" class="menu-card side">
+          <div class="menu-card-title">Servers</div>
+          <div id="server-list"></div>
+        </div>
+        <div id="menu-card" class="menu-card">
+          <p id="death-text" class="hidden"></p>
+          <input id="name-input" maxlength="16" placeholder="Enter name" autocomplete="off" spellcheck="false" />
+          <div id="skins"></div>
+          <button id="play-button" disabled>Connecting…</button>
+          <div id="server-line"></div>
+        </div>
+        <div id="guide" class="menu-card side">
+          <div class="menu-card-title">How to play</div>
+          <ul>
+            <li><b>WASD</b> move, <b>mouse</b> aim</li>
+            <li><b>Click</b> or <b>space</b> hit, <b>E</b> auto attack</li>
+            <li><b>1–9</b> weapons and items, <b>Q</b> food</li>
+            <li><b>X</b> lock rotation</li>
+            <li><b>F</b> lead an animal or open your chest</li>
+            <li><b>T</b> tribes, <b>H</b> hats, <b>Enter</b> chat</li>
+            <li><b>B</b> settlement pieces (age 6)</li>
+          </ul>
+        </div>
       </div>
+      <p id="menu-footer">A remake of upperworld.io, the spiritual successor to moomoo.io</p>
     </div>
+
+    <div id="death-screen" class="hidden"><div>You died</div><small></small></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

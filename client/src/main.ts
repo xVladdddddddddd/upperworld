@@ -9,11 +9,14 @@ import {
 } from "@upperworld/shared";
 import { ChatBox } from "./chat.ts";
 import { ChestPanel } from "./chest.ts";
+import { MENU_ENABLED } from "./config.ts";
 import { Hud } from "./hud.ts";
 import { Input } from "./input.ts";
+import { Menu } from "./menu.ts";
 import { Network } from "./net.ts";
 import { Renderer } from "./render/renderer.ts";
 import { segmentPicker } from "./render/settlement.ts";
+import { socketUrl } from "./servers.ts";
 import { GameState, makeRoom } from "./state.ts";
 import { HatShop, goldOf } from "./shop.ts";
 import { TribePanel } from "./tribes.ts";
@@ -23,6 +26,7 @@ const state = new GameState();
 const net = new Network();
 const input = new Input(canvas);
 const hud = new Hud();
+const menu = new Menu();
 const renderer = new Renderer(canvas);
 const chest = new ChestPanel();
 const tribes = new TribePanel();
@@ -31,7 +35,11 @@ const shop = new HatShop();
 /** How long a chat bubble stays up, as in moomoo. */
 const CHAT_MS = 3000;
 
-hud.onPlay = (name, skin) => net.join(name, skin);
+menu.onPlay = (name, skin) => net.join(name, skin);
+menu.onServerChange = (server) => {
+  leaveGame();
+  net.connect(socketUrl(server));
+};
 hud.onSelect = (item) => net.selectItem(item);
 hud.onChooseUpgrade = (item) => net.chooseUpgrade(item);
 // Number keys follow the hotbar as drawn: weapons first, then the items.
@@ -79,19 +87,31 @@ shop.onAction = (action, hat) => net.hat(action, hat);
 input.onChat = () => chatBox.open();
 chatBox.onSend = (text) => net.chat(text);
 
-net.onOpen = () => hud.setConnected(true);
+net.onOpen = () => {
+  menu.setConnected(true);
+  // With the menu off, join as soon as the socket is up.
+  if (!MENU_ENABLED) menu.play();
+};
+let reconnectTimer = 0;
 net.onClose = (reason) => {
-  state.reset();
-  chest.show({ id: NO_STATIC, slots: [] });
-  input.enabled = false;
-  hud.setConnected(false);
+  leaveGame();
+  menu.setConnected(false);
   const full = reason === "server full";
-  hud.showMenu(full ? "The server is full. Trying again…" : "Disconnected from the server. Reconnecting…");
-  setTimeout(() => net.connect(), full ? 5000 : 2000);
+  menu.show(full ? "The server is full. Trying again…" : "Disconnected from the server. Reconnecting…");
+  clearTimeout(reconnectTimer);
+  reconnectTimer = window.setTimeout(() => net.connect(socketUrl(menu.server)), full ? 5000 : 2000);
 };
 net.onMessage = handleMessage;
 
 let lastHeld = -1;
+
+/** Forgets the world we were in: after a disconnect, or when switching servers. */
+function leaveGame(): void {
+  state.reset();
+  chest.show({ id: NO_STATIC, slots: [] });
+  input.enabled = false;
+  hud.setVisible(false);
+}
 
 function handleMessage(msg: ServerMessage): void {
   switch (msg.type) {
@@ -101,7 +121,8 @@ function handleMessage(msg: ServerMessage): void {
       state.setTribes(state.tribes); // now we know which one is ours
       tribes.setTribes(state.tribes, state.myId);
       input.enabled = true;
-      hud.showGame();
+      menu.hide();
+      hud.setVisible(true);
       break;
     case ServerMsg.Snapshot:
       state.onSnapshot(msg);
@@ -181,7 +202,9 @@ function handleMessage(msg: ServerMessage): void {
       hud.setLockAim(false);
       hud.hideUpgrades();
       chest.close();
-      hud.showMenu(msg.killer ? `You were killed by ${msg.killer}` : "You died");
+      hud.setVisible(false);
+      // As in moomoo: "You died" over the world, then back to the menu.
+      menu.showDeath(msg.killer || null, () => (MENU_ENABLED ? menu.show(null) : menu.play()));
       break;
     case ServerMsg.Leaderboard:
       state.leaderboard = msg.entries;
@@ -210,10 +233,13 @@ function frame(): void {
   requestAnimationFrame(frame);
 }
 
-hud.showMenu(null);
-net.connect();
+hud.setVisible(false);
 requestAnimationFrame(frame);
+void menu.loadServers().then(() => {
+  if (MENU_ENABLED) menu.show(null);
+  net.connect(socketUrl(menu.server));
+});
 
 // In development, expose the state for poking at in the browser console
 // (try `__game.state.statics.size`). Vite strips this from production builds.
-if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net, chest, tribes };
+if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net, chest, tribes, menu };
