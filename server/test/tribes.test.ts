@@ -1,13 +1,13 @@
 // Milestone 9a: tribes and chat, as in moomoo.
 
 import { describe, expect, it } from "vitest";
-import { Button, ItemId, ServerMsg, TICK_RATE, TribeAction, WeaponId } from "@upperworld/shared";
+import { Button, ItemId, ServerMsg, TICK_RATE, TribeAction, WeaponId, type ServerMessage } from "@upperworld/shared";
 import { World } from "../src/world.ts";
 import { clearSpot, connect, type TestClient } from "./helpers.ts";
 
 const tribe = (c: TestClient, action: number, text = "", id = 0) => c.conn.pendingTribe.push({ action, id, text });
-const last = <T extends ServerMsg[keyof ServerMsg]>(c: TestClient, type: T) =>
-  c.received.filter((m) => m.type === type).at(-1) as Extract<(typeof c.received)[number], { type: T }> | undefined;
+const last = <T extends ServerMessage["type"]>(c: TestClient, type: T) =>
+  c.received.filter((m) => m.type === type).at(-1) as Extract<ServerMessage, { type: T }> | undefined;
 
 function setup() {
   const world = new World({ animals: false });
