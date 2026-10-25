@@ -3,8 +3,8 @@
 // one fixed "shape", much like a C++ struct, and property access stays fast.
 
 import {
-  BASE_MAX_XP, ClassId, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
-  PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WeaponId,
+  BASE_MAX_XP, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
+  PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WEAPONS, WeaponId,
   type AnimalKindT, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
 
@@ -25,11 +25,14 @@ export interface StaticEntity {
   readonly angle: number;
   /** Player id of the builder; 0 for nature. */
   readonly ownerId: number;
+  /** Small changing state sent to clients (a farm plot's growth stage). */
+  readonly state: number;
 }
 
 export class Resource implements StaticEntity {
   readonly angle = 0;
   readonly ownerId = 0;
+  readonly state = 0;
 
   constructor(
     /** Network id; also the index into World.resources. */
@@ -52,6 +55,9 @@ export class Structure implements StaticEntity {
   revealed = false;
   /** Ticks until a turret can fire again. */
   reloadTicks = 0;
+  /** Farm plots: growth stage (0 = just planted) and ticks spent in it. */
+  state = 0;
+  growTicks = 0;
 
   constructor(
     readonly id: number,
@@ -136,6 +142,8 @@ export class Player {
   readonly materials = new Array<number>(MATERIAL_COUNT).fill(0);
   /** Hotbar items, at most one per item group. */
   readonly items: ItemIdT[] = [...STARTING_ITEMS];
+  /** Ore skin (WeaponSkin) forged at the anvil on each weapon, by WeaponId; a new weapon starts plain. */
+  readonly skins = new Array<number>(WEAPONS.length).fill(0);
   /** Age-ups not yet spent on a card, and the age whose cards come next. */
   upgradePoints = 0;
   upgradeAge = 2;
@@ -155,9 +163,16 @@ export class Player {
     return this.held === HELD_SECONDARY ? this.secondary : this.primary;
   }
 
-  /** Moomoo's leaderboard score is gold. */
+  /** Skin of the weapon in hand, as drawn. */
+  get weaponSkin(): number {
+    return this.skins[this.weapon] ?? 0;
+  }
+
+  /** Moomoo's leaderboard score is gold; gems add their value so miners rank up too. */
   get score(): number {
-    return Math.floor(this.materials[Material.Gold]);
+    let score = this.materials[Material.Gold];
+    for (const [m, value] of Object.entries(GEM_SCORE)) score += this.materials[Number(m)] * (value ?? 0);
+    return Math.floor(score);
   }
 }
 

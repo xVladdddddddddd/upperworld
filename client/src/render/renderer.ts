@@ -167,7 +167,7 @@ export class Renderer {
     ctx.rotate(def.spin && !def.pps ? (now / 1000) * def.spin : s.angle);
     // Your own pit traps show faintly; enemies never receive them until they spring.
     if (def.trap) ctx.globalAlpha = s.ownerId === this.myId ? 0.6 : 1;
-    ctx.drawImage(itemSprite(item, s.size), -half, -half, half * 2, half * 2);
+    ctx.drawImage(itemSprite(item, s.size, s.state), -half, -half, half * 2, half * 2);
     ctx.restore();
   }
 

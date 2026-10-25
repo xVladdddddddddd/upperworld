@@ -33,6 +33,8 @@ export const ItemId = {
   SpawnPad: 20,
   Turret: 21,
   Platform: 22,
+  FarmPlot: 23,
+  Anvil: 24,
 } as const;
 export type ItemIdT = (typeof ItemId)[keyof typeof ItemId];
 
@@ -56,13 +58,15 @@ export const ItemGroup = {
   SpawnPad: 11,
   Turret: 12,
   Platform: 13,
+  Farm: 14,
+  Anvil: 15,
 } as const;
 
 /** Moomoo's per-player limits for each building group. */
-export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1, 2, 12];
+export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1, 2, 12, 6, 1];
 export const GROUP_NAMES: readonly string[] = [
   "Food", "Wall", "Spike", "Windmill", "Mine", "Sapling", "Trap", "Boost pad",
-  "Healing pad", "Blocker", "Teleporter", "Spawn pad", "Turret", "Platform",
+  "Healing pad", "Blocker", "Teleporter", "Spawn pad", "Turret", "Platform", "Farm plot", "Anvil",
 ];
 
 export interface Cost { readonly material: MaterialId; readonly amount: number }
@@ -111,15 +115,23 @@ export interface ItemDef {
   readonly teleport?: boolean;
   /** You respawn here instead of at a random spot. */
   readonly spawnPoint?: boolean;
-  /** Shoots the nearest enemy in range, over walls. */
-  readonly turret?: { readonly range: number; readonly reloadMs: number; readonly damage: number };
+  /**
+   * Shoots the nearest enemy in range, over walls. Each shot burns `ammo` from
+   * the owner's materials (coal, per the design doc); delete `ammo` to make
+   * turrets free again, as in moomoo.
+   */
+  readonly turret?: { readonly range: number; readonly reloadMs: number; readonly damage: number; readonly ammo?: Cost };
+  /** Crops: grow through `stages` growth steps, `stageSeconds` each; hit when ripe for food, then they regrow. */
+  readonly farm?: { readonly stages: number; readonly stageSeconds: number; readonly food: number; readonly xp: number };
   /** Standing on it lets your arrows fly over buildings. */
   readonly platform?: boolean;
+  /** Hitting your own forges your weapon's next ore skin (skins.ts); enemies just damage it. */
+  readonly anvil?: boolean;
   /** Purely visual rotation speed in radians per second. */
   readonly spin?: number;
 }
 
-const W = Material.Wood, F = Material.Food, S = Material.Stone;
+const W = Material.Wood, F = Material.Food, S = Material.Stone, I = Material.Iron;
 const c = (...pairs: [MaterialId, number][]): Cost[] => pairs.map(([material, amount]) => ({ material, amount }));
 
 /** Indexed by ItemId. */
@@ -139,7 +151,7 @@ export const ITEMS: readonly ItemDef[] = [
 
   { name: "Windmill", description: "Generates 1 gold per second", group: ItemGroup.Mill, age: 1, cost: c([W, 50], [S, 10]), scale: 45, colliderScale: 1, hp: 400, pps: 1, spin: 1.6 },
   { name: "Faster windmill", description: "Generates 1.5 gold per second", group: ItemGroup.Mill, age: 5, pre: ItemId.Windmill, cost: c([W, 60], [S, 20]), scale: 47, colliderScale: 1, hp: 500, pps: 1.5, spin: 2.5 },
-  { name: "Power mill", description: "Generates 2 gold per second", group: ItemGroup.Mill, age: 8, pre: ItemId.FasterWindmill, cost: c([W, 100], [S, 50]), scale: 47, colliderScale: 1, hp: 800, pps: 2, spin: 5 },
+  { name: "Power mill", description: "Generates 2 gold per second", group: ItemGroup.Mill, age: 8, pre: ItemId.FasterWindmill, cost: c([W, 100], [S, 50], [Material.Coal, 10]), scale: 47, colliderScale: 1, hp: 800, pps: 2, spin: 5 },
 
   { name: "Mine", description: "Gives stone when hit", group: ItemGroup.Mine, age: 5, cost: c([W, 20], [S, 100]), scale: 60, colliderScale: 1, hp: 0, gathers: S },
   { name: "Sapling", description: "Gives wood when hit", group: ItemGroup.Sapling, age: 5, cost: c([W, 150]), scale: 70, colliderScale: 0.5, hp: 0, gathers: W },
@@ -152,8 +164,11 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Teleporter", description: "Teleports you to a random place", group: ItemGroup.Teleporter, age: 7, cost: c([W, 60], [S, 60]), scale: 45, colliderScale: 0, hp: 200, teleport: true },
   { name: "Spawn pad", description: "You respawn here", group: ItemGroup.SpawnPad, age: 9, cost: c([W, 100], [S, 100]), scale: 45, colliderScale: 0, hp: 400, spawnPoint: true },
 
-  { name: "Turret", description: "Shoots nearby enemies", group: ItemGroup.Turret, age: 7, cost: c([W, 200], [S, 150]), scale: 43, colliderScale: 1, hp: 800, turret: { range: 700, reloadMs: 2200, damage: 25 } },
+  { name: "Turret", description: "Shoots nearby enemies; burns 1 coal per shot", group: ItemGroup.Turret, age: 7, cost: c([W, 200], [S, 150]), scale: 43, colliderScale: 1, hp: 800, turret: { range: 700, reloadMs: 2200, damage: 25, ammo: { material: Material.Coal, amount: 1 } } },
   { name: "Platform", description: "Stand on it to shoot over walls", group: ItemGroup.Platform, age: 7, cost: c([W, 20]), scale: 43, colliderScale: 0, hp: 300, platform: true },
+  { name: "Farm plot", description: "Grows 60 food every 2 minutes; hit it when ripe", group: ItemGroup.Farm, age: 5, cost: c([W, 40], [F, 20]), scale: 50, colliderScale: 0, hp: 0, farm: { stages: 3, stageSeconds: 40, food: 60, xp: 60 } },
+  // Age 11 had no cards, and it has no "pre", so every player is offered it whatever they picked before.
+  { name: "Anvil", description: "Hit it to forge your weapon into the next ore", group: ItemGroup.Anvil, age: 11, cost: c([W, 50], [S, 100], [I, 10]), scale: 45, colliderScale: 1, hp: 600, anvil: true },
 ];
 
 /** What every new player starts with (moomoo's age 1 kit). */

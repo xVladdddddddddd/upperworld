@@ -4,7 +4,7 @@
 // 20 times per second.
 
 import {
-  ANIMALS, BinaryWriter, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
+  ANIMALS, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
   ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, Move, NO_STATIC, PLAYER_ACCEL,
   PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES, RIVER_BOTTOM, RIVER_CURRENT,
   RIVER_SPEED_MULT, RIVER_TOP, SKIN_COLORS, SNOW_SPEED_MULT, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
@@ -20,7 +20,7 @@ import {
 import type { Connection } from "./connection.ts";
 import { Animal, Player, Projectile, Resource, Structure, type StaticEntity } from "./entities.ts";
 import { SpatialGrid } from "./grid.ts";
-import { chooseUpgrade, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
+import { chooseUpgrade, forgeAtAnvil, grantAgeUp, hasSecondary, reloadTicks, upgradeOptions } from "./progression.ts";
 import { generateResources } from "./worldgen.ts";
 
 /** Grid cell size: about four player diameters (see "Spatial partitioning" in the plan). */
@@ -701,7 +701,7 @@ export class World {
       this.spawnProjectile(new Projectile(
         this.nextProjId(), proj.kind,
         p.x + Math.cos(angle) * PLAYER_RADIUS, p.y + Math.sin(angle) * PLAYER_RADIUS,
-        angle, proj.speed, range, w.damage, p.id, p.name, high,
+        angle, proj.speed, range, w.damage * SKINS[p.skins[p.secondary]].damageMult, p.id, p.name, high,
         proj.poisonDps ?? 0, proj.poisonSeconds ?? 0,
       ), NO_STATIC);
     }
@@ -730,9 +730,18 @@ export class World {
         }
       }
       if (!target) continue;
+      const owner = this.players.get(s.ownerId);
+      if (t.ammo) {
+        // No fuel, no shot. The owner sees why once per reload.
+        if (!owner || owner.materials[t.ammo.material] < t.ammo.amount) {
+          s.reloadTicks = Math.round(t.reloadMs / DT_MS);
+          continue;
+        }
+        owner.materials[t.ammo.material] -= t.ammo.amount;
+        owner.statsDirty = true;
+      }
       s.reloadTicks = Math.round(t.reloadMs / DT_MS);
       const angle = Math.atan2(target.y - s.y, target.x - s.x);
-      const owner = this.players.get(s.ownerId);
       this.spawnProjectile(new Projectile(
         this.nextProjId(), ProjectileKind.TurretShot,
         s.x + Math.cos(angle) * s.size, s.y + Math.sin(angle) * s.size,
@@ -854,7 +863,12 @@ export class World {
       this.damageAnimal(hitAnimal, pr.damage, owner, pr.x - Math.cos(pr.angle) * 100, pr.y - Math.sin(pr.angle) * 100);
     } else if (hitStatic) {
       // Your own and your allies' buildings stop the arrow but take no damage.
-      if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
+      const shooter = this.players.get(pr.ownerId);
+      if (hitStatic instanceof Structure && hitStatic.def.anvil && shooter && pr.kind !== ProjectileKind.TurretShot && this.isAlly(hitStatic.ownerId, shooter)) {
+        // Shooting your own anvil forges your bow.
+        const problem = forgeAtAnvil(shooter, shooter.secondary);
+        if (problem) this.notice(shooter, problem);
+      } else if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
         hitStatic.hp -= pr.damage;
         if (hitStatic.hp <= 0) this.broken.push(hitStatic);
       }
@@ -979,6 +993,8 @@ export class World {
    */
   private swing(p: Player): void {
     const w = WEAPONS[p.primary];
+    const skin = SKINS[p.skins[p.primary]];
+    const dmg = w.damage * skin.damageMult;
     p.reloadPrimary = reloadTicks(p, p.primary, DT_MS);
     p.flags |= PlayerFlag.Swing;
     const reach = PLAYER_RADIUS + w.range;
@@ -1002,11 +1018,18 @@ export class World {
         if (!blocked) this.gather(p, def.gives, w.gather, def.xp);
       } else {
         const st = s as Structure;
-        if (st.def.gathers !== undefined) {
+        if (st.def.farm) {
+          blocked = !this.harvest(p, st);
+        } else if (st.def.anvil && this.isAlly(st.ownerId, p)) {
+          // Your (or a tribemate's) anvil forges instead of taking damage.
+          const problem = forgeAtAnvil(p, p.primary);
+          if (problem) this.notice(p, problem);
+          blocked = problem !== null;
+        } else if (st.def.gathers !== undefined) {
           blocked = w.gather === 0;
           if (!blocked) this.gather(p, st.def.gathers, w.gather, 4);
         } else if (st.breakable) {
-          st.hp -= w.damage;
+          st.hp -= dmg;
           if (st.hp <= 0) this.broken.push(st);
         }
       }
@@ -1027,7 +1050,13 @@ export class World {
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       q.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
       q.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
-      this.damage(q, w.damage, p.name, p);
+      this.damage(q, dmg, p.name, p);
+      if (skin.bleedDps > 0 && q.hp > 0) {
+        // Moomoo's ruby weapons make the target bleed; it reuses the poison timer.
+        q.poisonDps = skin.bleedDps;
+        q.poisonTicks = skin.bleedSeconds * TICK_RATE;
+        q.poisonBy = p.name;
+      }
     }
 
     this.nearby.length = 0;
@@ -1042,7 +1071,7 @@ export class World {
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       a.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
       a.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
-      this.damageAnimal(a, w.damage, p, p.x, p.y);
+      this.damageAnimal(a, dmg, p, p.x, p.y);
     }
   }
 
@@ -1097,8 +1126,38 @@ export class World {
     }
   }
 
+  /**
+   * A ripe farm plot gives its food to whoever hits it and starts over (the
+   * design doc: fence it in if you don't want passers-by taking it).
+   * Returns false if it isn't ripe yet.
+   */
+  private harvest(p: Player, s: Structure): boolean {
+    const farm = s.def.farm!;
+    if (s.state < farm.stages) return false;
+    this.gather(p, Material.Food, farm.food, farm.xp / farm.food);
+    s.state = 0;
+    s.growTicks = 0;
+    this.resendStatic(s);
+    return true;
+  }
+
+  /** Makes every client that knows this object receive it again, with its new state. */
+  private resendStatic(s: StaticEntity): void {
+    for (const c of this.connections) c.knownStatics.delete(s.id);
+  }
+
   /** Phase 5: things that happen over time. */
   private worldSystems(): void {
+    for (const s of this.structures.values()) {
+      const farm = s.def.farm;
+      if (!farm || s.state >= farm.stages) continue;
+      if (++s.growTicks >= farm.stageSeconds * TICK_RATE) {
+        s.state++;
+        s.growTicks = 0;
+        this.resendStatic(s);
+      }
+    }
+
     // Windmills pay their owner once per second.
     if (this.tickNo % TICK_RATE === 0) {
       for (const s of this.structures.values()) {
@@ -1211,6 +1270,7 @@ export class World {
           hp: Math.max(0, p.hp), maxHp: p.maxHp, age: p.age, xp: p.xp, maxXp: p.maxXp,
           kills: p.kills, materials: p.materials, items: p.items,
           primary: p.primary, secondary: p.secondary, cls: p.cls, placed: this.placedCounts(p.id),
+          skins: p.skins,
         }));
       }
       if (p && p.upgradesDirty) {

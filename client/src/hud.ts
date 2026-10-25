@@ -3,7 +3,7 @@
 
 import {
   GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON, SKIN_COLORS,
-  WEAPONS, biomeAt, classCard, isBuilding, isClassCard,
+  ItemId, SKINS, WEAPONS, biomeAt, nextSkin, classCard, isBuilding, isClassCard,
   type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
 import { GROUND_COLORS } from "./render/colors.ts";
@@ -120,7 +120,7 @@ export class Hud {
 
   /** Rebuilds the hotbar when your weapons or items change. */
   private setItems(s: StatsMsg): void {
-    const key = `${s.primary},${s.secondary};${s.items.join(",")}`;
+    const key = `${s.primary},${s.secondary},${s.skins.join(",")};${s.items.join(",")}`;
     if (key === this.itemsKey) return;
     this.itemsKey = key;
     this.slots = [
@@ -137,7 +137,7 @@ export class Hud {
       keyEl.textContent = String(i + 1);
       const weapon = this.slotWeapon(slot, s);
       const icon = Object.assign(document.createElement("img"), {
-        className: "icon", alt: "", src: weapon !== null ? weaponIconUrl(weapon) : itemIconUrl(slot),
+        className: "icon", alt: "", src: weapon !== null ? weaponIconUrl(weapon, s.skins[weapon] ?? 0) : itemIconUrl(slot),
       });
       const label = document.createElement("span");
       label.className = "cost";
@@ -176,8 +176,17 @@ export class Hud {
     };
     if (weapon !== null) {
       const w = WEAPONS[weapon];
-      line("tip-name", w.name);
-      line("tip-desc", `${w.damage} damage` + (w.cost.length ? `, ${costText(w.cost)} per shot` : `, mines tier ${w.toolTier}`));
+      const skin = SKINS[s.skins[weapon] ?? 0];
+      line("tip-name", skin.name ? `${skin.name} ${w.name.toLowerCase()}` : w.name);
+      const dmg = Math.round(w.damage * skin.damageMult);
+      line("tip-desc", `${dmg} damage` + (w.cost.length ? `, ${costText(w.cost)} per shot` : `, mines tier ${w.toolTier}`));
+      // What the anvil forges next, and how much of its ore you hold.
+      const next = nextSkin(s.skins[weapon] ?? 0);
+      if (next !== null && s.items.includes(ItemId.Anvil)) {
+        const k = SKINS[next];
+        const have = Math.min(k.cost, s.materials[k.material] ?? 0);
+        line("tip-count", `${w.projectile ? "Shoot" : "Hit"} your anvil: ${k.name} for ${have} / ${k.cost} ${MATERIAL_NAMES[k.material].toLowerCase()}`);
+      }
     } else {
       const def = ITEMS[slot];
       line("tip-name", def.name);

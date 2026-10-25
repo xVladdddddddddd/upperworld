@@ -121,22 +121,28 @@ export interface WelcomeMsg { playerId: number; mapSize: number; tickRate: numbe
 export interface PlayerInfoLike { id: number; name: string; skin: number }
 export interface PlayerStateLike {
   id: number; x: number; y: number; angle: number;
-  hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number;
+  hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number; weaponSkin: number;
 }
 export interface AnimalLike { id: number; kind: number; x: number; y: number; angle: number; hp: number; leaderId: number }
-export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number }
+export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number; state: number }
 
 /** One player as the client sees it. */
 export interface PlayerState {
   id: number; x: number; y: number; angle: number;
   /** `weapon` is the weapon in hand; `cls` picks the class helmet. */
   hpPercent: number; weapon: number; held: number; flags: number; cls: number;
+  /** Ore skin (WeaponSkin) colouring the weapon. */
+  weaponSkin: number;
 }
 export interface PlayerInfo { id: number; name: string; skin: number }
 /** An animal in view. `leaderId` is the player leading it, 0 if none. */
 export interface AnimalState { id: number; kind: number; x: number; y: number; angle: number; hpPercent: number; leaderId: number }
 /** A resource node or a building. `ownerId` is the builder's player id, 0 for nature. */
-export interface StaticState { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number }
+export interface StaticState {
+  id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number;
+  /** Small per-object state, e.g. a farm plot's growth stage. When it changes the server sends the object again. */
+  state: number;
+}
 
 export interface SnapshotMsg {
   tick: number;
@@ -165,6 +171,8 @@ export interface StatsMsg {
   cls: number;
   /** How many buildings of each ItemGroup you have placed, for "3 / 30" on hover. */
   placed: number[];
+  /** Ore skin (WeaponSkin) forged on each weapon, indexed by WeaponId. */
+  skins: number[];
 }
 
 export interface StaticHitMsg { id: number; angle: number; blocked: boolean }
@@ -218,7 +226,7 @@ export function encodeSnapshot(
   for (const p of players) {
     w.u16(p.id).u16(pos(p.x)).u16(pos(p.y)).u8(quantizeAngle(p.angle))
       .u8(Math.ceil((clamp(p.hp, 0, p.maxHp) / p.maxHp) * 100))
-      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls);
+      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls).u8(p.weaponSkin);
   }
   w.u16(animals.length);
   for (const a of animals) {
@@ -227,7 +235,7 @@ export function encodeSnapshot(
   }
   w.u16(adds.length);
   for (const s of adds) {
-    w.u16(s.id).u8(s.kind).u16(pos(s.x)).u16(pos(s.y)).u8(s.size).u8(quantizeAngle(s.angle)).u16(s.ownerId);
+    w.u16(s.id).u8(s.kind).u16(pos(s.x)).u16(pos(s.y)).u8(s.size).u8(quantizeAngle(s.angle)).u16(s.ownerId).u8(s.state);
   }
   w.u16(removes.length);
   for (const id of removes) w.u16(id);
@@ -242,6 +250,8 @@ export function encodeStats(w: BinaryWriter, m: StatsMsg): Uint8Array {
   for (const id of m.items) w.u8(id);
   w.u8(m.primary).u8(m.secondary).u8(m.cls).u8(m.placed.length);
   for (const n of m.placed) w.u8(n);
+  w.u8(m.skins.length);
+  for (const n of m.skins) w.u8(n);
   return w.finish();
 }
 
@@ -303,7 +313,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u8(); n > 0; n--) {
         players.push({
           id: r.u16(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()),
-          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(),
+          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(), weaponSkin: r.u8(),
         });
       }
       const animals: AnimalState[] = [];
@@ -317,7 +327,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u16(); n > 0; n--) {
         staticAdds.push({
           id: r.u16(), kind: r.u8(), x: r.u16(), y: r.u16(), size: r.u8(),
-          angle: dequantizeAngle(r.u8()), ownerId: r.u16(),
+          angle: dequantizeAngle(r.u8()), ownerId: r.u16(), state: r.u8(),
         });
       }
       const staticRemoves: number[] = [];
@@ -333,7 +343,9 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       const primary = r.u8(), secondary = r.u8(), cls = r.u8();
       const placed: number[] = [];
       for (let n = r.u8(); n > 0; n--) placed.push(r.u8());
-      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed };
+      const skins: number[] = [];
+      for (let n = r.u8(); n > 0; n--) skins.push(r.u8());
+      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed, skins };
     }
     case ServerMsg.StaticHit:
       return { type, id: r.u16(), angle: dequantizeAngle(r.u8()), blocked: r.u8() === 1 };
