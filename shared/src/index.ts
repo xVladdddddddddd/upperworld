@@ -9,3 +9,4 @@ export * from "./biomes.ts";
 export * from "./data/classes.ts";
 export * from "./data/animals.ts";
 export * from "./data/skins.ts";
+export * from "./placement.ts";

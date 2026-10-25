@@ -193,13 +193,14 @@ describe("bows and projectiles", () => {
     expect([...world.structures.values()][0].hp).toBe(380 - 25);
   });
 
-  it("flies over your own wall", () => {
+  it("is stopped by your own wall too, without hurting it (moomoo)", () => {
     const { world, shooter, target } = duel();
     build(world, shooter, ItemId.WoodWall, 0);
     shooter.player.secondary = WeaponId.NormalBow;
     shootOnce(world, shooter);
     run(world, 10);
-    expect(target.player.hp).toBe(75);
+    expect(target.player.hp).toBe(100);
+    expect([...world.structures.values()][0].hp).toBe(380);
   });
 
   it("flies over enemy walls when fired from a platform", () => {

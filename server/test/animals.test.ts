@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  ANIMALS, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, ServerMsg, TICK_RATE,
+  ANIMALS, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, ServerMsg, TICK_RATE,
   WeaponId, biomeAt, decodeClientMessage, encodeLead, BinaryWriter,
 } from "@upperworld/shared";
 import { AnimalState } from "../src/entities.ts";
@@ -113,6 +113,29 @@ describe("hunting", () => {
     expect(cow.hp).toBe(ANIMALS[AnimalKind.Cow].hp - ITEMS[ItemId.Spikes].damage!);
   });
 
+  it("pit traps catch animals and show themselves", () => {
+    const { world, c, x, y } = arena();
+    c.player.materials[Material.Wood] = 100;
+    c.player.materials[Material.Stone] = 100;
+    c.player.items.push(ItemId.PitTrap);
+    c.conn.pendingSelect = ItemId.PitTrap;
+    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+    world.tick();
+    c.conn.input = { move: 0, aim: 0, buttons: 0 };
+    const trap = [...world.structures.values()][0];
+    c.player.x -= 1000; // step away so the pig stops caring
+    const pig = world.spawnAnimal(AnimalKind.Pig, trap.x, trap.y);
+    world.tick();
+    expect(pig.trappedBy).toBe(trap.id);
+    expect(trap.revealed).toBe(true);
+    pig.state = AnimalState.Flee;
+    pig.timer = 100;
+    pig.fleeX = trap.x - 100;
+    pig.fleeY = trap.y;
+    run(world, TICK_RATE);
+    expect(Math.hypot(pig.x - trap.x, pig.y - trap.y)).toBeLessThan(5);
+  });
+
   it("killed animals come back after a while", () => {
     const { world, c, x, y } = arena();
     const chicken = world.spawnAnimal(AnimalKind.Chicken, x + 300, y);
@@ -148,6 +171,31 @@ describe("leading", () => {
     expect(c.player.hp).toBeLessThan(100);
     expect(cow.leaderId).toBe(0);
     expect(c.player.leading).toBe(0);
+  });
+
+  it("you can't hurt the animal you are leading, with a weapon, arrows or your spikes", () => {
+    const { world, c, x, y } = arena();
+    c.player.primary = WeaponId.Sword;
+    const cow = world.spawnAnimal(AnimalKind.Cow, x + PLAYER_RADIUS + 60, y);
+    c.conn.pendingLead = true;
+    world.tick();
+    expect(cow.leaderId).toBe(c.player.id);
+    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+    run(world, 2 * TICK_RATE);
+    expect(cow.hp).toBe(ANIMALS[AnimalKind.Cow].hp);
+  });
+
+  it("a led animal follows you into the river and across it", () => {
+    const { world, c, x } = arena();
+    c.player.y = RIVER_TOP - 200;
+    const cow = world.spawnAnimal(AnimalKind.Cow, x, RIVER_TOP - 330);
+    c.conn.pendingLead = true;
+    world.tick();
+    c.conn.input = { move: 2, aim: Math.PI / 2, buttons: 0 }; // walk down
+    for (let i = 0; i < 40 * TICK_RATE && c.player.y < RIVER_BOTTOM + 300; i++) world.tick();
+    run(world, 3 * TICK_RATE);
+    expect(cow.leaderId).toBe(c.player.id);
+    expect(cow.y).toBeGreaterThan(RIVER_BOTTOM);
   });
 
   it("only friendly animals can be led", () => {

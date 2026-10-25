@@ -222,13 +222,15 @@ export class Animal {
   lastStingTick = -1000;
   /** Player leading it on a rope (F), or 0. */
   leaderId = 0;
+  /** The pit trap holding it, or 0. */
+  trappedBy = 0;
 
   constructor(
     readonly id: number,
     readonly kind: AnimalKindT,
     public x: number,
     public y: number,
-    /** It stays between these heights, so wolves stay in the snow and cows never swim. */
+    /** Its home band: it wanders between these heights, so wolves stay in the snow. A led animal may leave it, and walks back once let go. */
     readonly minY: number,
     readonly maxY: number,
     hp: number,
