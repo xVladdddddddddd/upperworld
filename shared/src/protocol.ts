@@ -15,7 +15,8 @@ export const ClientMsg = {
   Join: 1,
   Input: 2,
   SelectItem: 3,
-  // 4 is reserved for settlement placement (posts and segments).
+  /** Join two nodes (posts or walls) with a settlement segment. */
+  PlaceSegment: 4,
   ChooseUpgrade: 5,
   /** F: put the nearest friendly animal on a lead, or let go of it. */
   Lead: 6,
@@ -40,6 +41,9 @@ export const ServerMsg = {
    */
   ProjectileAdd: 10,
   ProjectileRemove: 11,
+  /** Settlement rooms are few and change rarely, so every client hears about every one. */
+  RoomAdd: 12,
+  RoomRemove: 13,
 } as const;
 
 /** Bits of Input.move. */
@@ -63,13 +67,16 @@ export interface InputMsg { move: number; aim: number; buttons: number }
 export interface SelectItemMsg { item: number }
 /** `item` is a card id: an ItemId, or CLASS_CARD_BASE + a class card. */
 export interface ChooseUpgradeMsg { item: number }
+/** A segment item, and the static ids of the two nodes it joins. */
+export interface PlaceSegmentMsg { item: number; a: number; b: number }
 
 export type ClientMessage =
   | ({ type: typeof ClientMsg.Join } & JoinMsg)
   | ({ type: typeof ClientMsg.Input } & InputMsg)
   | ({ type: typeof ClientMsg.SelectItem } & SelectItemMsg)
   | ({ type: typeof ClientMsg.ChooseUpgrade } & ChooseUpgradeMsg)
-  | { type: typeof ClientMsg.Lead };
+  | { type: typeof ClientMsg.Lead }
+  | ({ type: typeof ClientMsg.PlaceSegment } & PlaceSegmentMsg);
 
 export function encodeJoin(w: BinaryWriter, m: JoinMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Join).string(m.name.slice(0, MAX_NAME_LENGTH)).u8(m.skin).finish();
@@ -85,6 +92,10 @@ export function encodeSelectItem(w: BinaryWriter, m: SelectItemMsg): Uint8Array 
 
 export function encodeLead(w: BinaryWriter): Uint8Array {
   return w.reset().u8(ClientMsg.Lead).finish();
+}
+
+export function encodePlaceSegment(w: BinaryWriter, m: PlaceSegmentMsg): Uint8Array {
+  return w.reset().u8(ClientMsg.PlaceSegment).u8(m.item).u16(m.a).u16(m.b).finish();
 }
 
 export function encodeChooseUpgrade(w: BinaryWriter, m: ChooseUpgradeMsg): Uint8Array {
@@ -106,6 +117,8 @@ export function decodeClientMessage(data: Uint8Array): ClientMessage {
       return { type, item: r.u8() };
     case ClientMsg.Lead:
       return { type };
+    case ClientMsg.PlaceSegment:
+      return { type, item: r.u8(), a: r.u16(), b: r.u16() };
     default:
       throw new RangeError(`unknown client message ${type}`);
   }
@@ -192,6 +205,14 @@ export const NO_STATIC = 65535;
 export interface DamageTextMsg { x: number; y: number; amount: number }
 export interface DiedMsg { killer: string }
 export interface LeaderboardEntry { id: number; name: string; score: number }
+export interface RoomAddMsg {
+  id: number;
+  ownerId: number;
+  /** Walls all round: floor and roof. Otherwise it is a fenced pen. */
+  roofed: boolean;
+  /** Corners, flat [x0, y0, x1, y1, ...]. */
+  points: number[];
+}
 
 export type ServerMessage =
   | ({ type: typeof ServerMsg.Welcome } & WelcomeMsg)
@@ -204,7 +225,9 @@ export type ServerMessage =
   | ({ type: typeof ServerMsg.Upgrades } & UpgradesMsg)
   | ({ type: typeof ServerMsg.Notice } & NoticeMsg)
   | ({ type: typeof ServerMsg.ProjectileAdd } & ProjectileAddMsg)
-  | ({ type: typeof ServerMsg.ProjectileRemove } & ProjectileRemoveMsg);
+  | ({ type: typeof ServerMsg.ProjectileRemove } & ProjectileRemoveMsg)
+  | ({ type: typeof ServerMsg.RoomAdd } & RoomAddMsg)
+  | { type: typeof ServerMsg.RoomRemove; id: number };
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Welcome).u16(m.playerId).u16(m.mapSize).u8(m.tickRate).finish();
@@ -299,6 +322,16 @@ export function encodeProjectileRemove(w: BinaryWriter, m: ProjectileRemoveMsg):
   return w.reset().u8(ServerMsg.ProjectileRemove).u16(m.id).u16(Math.round(m.traveled)).finish();
 }
 
+export function encodeRoomAdd(w: BinaryWriter, m: RoomAddMsg): Uint8Array {
+  w.reset().u8(ServerMsg.RoomAdd).u16(m.id).u16(m.ownerId).u8(m.roofed ? 1 : 0).u8(m.points.length / 2);
+  for (const v of m.points) w.u16(pos(v));
+  return w.finish();
+}
+
+export function encodeRoomRemove(w: BinaryWriter, id: number): Uint8Array {
+  return w.reset().u8(ServerMsg.RoomRemove).u16(id).finish();
+}
+
 export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessage {
   const r = new BinaryReader(data);
   const type = r.u8();
@@ -373,6 +406,14 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       };
     case ServerMsg.ProjectileRemove:
       return { type, id: r.u16(), traveled: r.u16() };
+    case ServerMsg.RoomAdd: {
+      const id = r.u16(), ownerId = r.u16(), roofed = r.u8() === 1;
+      const points: number[] = [];
+      for (let n = r.u8() * 2; n > 0; n--) points.push(r.u16());
+      return { type, id, ownerId, roofed, points };
+    }
+    case ServerMsg.RoomRemove:
+      return { type, id: r.u16() };
     default:
       throw new RangeError(`unknown server message ${type}`);
   }

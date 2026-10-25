@@ -4,6 +4,7 @@
 
 import { ITEMS, ItemId, ResourceKind } from "@upperworld/shared";
 import { OUTLINE } from "./colors.ts";
+import { drawSettlementItem } from "./settlement.ts";
 import { BLOBS, cachedSprite, drawBlob, roundRect } from "./sprites.ts";
 
 const WOOD = "#a5974c";
@@ -143,6 +144,7 @@ function farmPlot(ctx: CanvasRenderingContext2D, s: number, stage: number, stage
  * farm plot's growth stage); icons pass the default, which shows it grown.
  */
 export function drawItem(ctx: CanvasRenderingContext2D, item: number, s: number, state = 255): void {
+  if (drawSettlementItem(ctx, item, s, state)) return;
   switch (item) {
     case ItemId.Apple:
     case ItemId.Cookie:

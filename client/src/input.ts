@@ -31,6 +31,16 @@ export class Input {
   onLockAimChange: (on: boolean) => void = () => {};
   /** F: lead an animal, or let it go. */
   onLead: () => void = () => {};
+  /** B: open or close the settlement bar. */
+  onSettlement: () => void = () => {};
+  /**
+   * A left click at screen pixel (x, y), before it becomes an attack. Return
+   * true to swallow it (picking posts for a segment).
+   */
+  onClick: (x: number, y: number) => boolean = () => false;
+  /** Cursor position in canvas pixels (device pixels), for world picking. */
+  mouseX = 0;
+  mouseY = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -51,6 +61,8 @@ export class Input {
         this.onLockAimChange(this.lockAim);
       } else if (!e.repeat && e.code === "KeyF") {
         this.onLead();
+      } else if (!e.repeat && e.code === "KeyB") {
+        this.onSettlement();
       } else if (!e.repeat && e.code === "KeyQ") {
         this.onFood();
       } else if (!e.repeat && /^Digit[1-9]$/.test(e.code)) {
@@ -74,9 +86,13 @@ export class Input {
       // just the angle from the centre to the cursor.
       const r = canvas.getBoundingClientRect();
       this.aim = Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2);
+      this.mouseX = ((e.clientX - r.left) / r.width) * canvas.width;
+      this.mouseY = ((e.clientY - r.top) / r.height) * canvas.height;
     });
     canvas.addEventListener("mousedown", (e) => {
-      if (e.button === 0) this.mouseDown = true;
+      if (e.button !== 0) return;
+      if (this.enabled && this.onClick(this.mouseX, this.mouseY)) return;
+      this.mouseDown = true;
     });
     window.addEventListener("mouseup", (e) => {
       if (e.button === 0) this.mouseDown = false;

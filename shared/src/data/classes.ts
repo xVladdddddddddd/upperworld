@@ -80,4 +80,4 @@ export const isClassCard = (card: number): boolean => card >= CLASS_CARD_BASE;
 export const classCard = (card: number): ClassCard | undefined => CLASS_CARDS[card - CLASS_CARD_BASE];
 
 /** The last age with any card; after it, age-ups give no picks. */
-export const LAST_CARD_AGE = Math.max(...ITEMS.map((i) => i.age), ...CLASS_CARDS.map((c) => c.age));
+export const LAST_CARD_AGE = Math.max(...ITEMS.filter((i) => !i.settlement).map((i) => i.age), ...CLASS_CARDS.map((c) => c.age));

@@ -3,7 +3,7 @@
 
 import {
   GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON, SKIN_COLORS,
-  ItemId, SKINS, WEAPONS, biomeAt, nextSkin, classCard, isBuilding, isClassCard,
+  ItemId, SETTLEMENT_ITEMS, SKINS, WEAPONS, biomeAt, nextSkin, classCard, isBuilding, isClassCard, settlementUnlocked,
   type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
 import { GROUND_COLORS } from "./render/colors.ts";
@@ -29,6 +29,12 @@ export class Hud {
   private readonly ageText = $("age-text");
   private readonly leaderboardList = $("leaderboard-list");
   private readonly hotbar = $("hotbar");
+  private readonly settlementBar = $("settlement-bar");
+  private readonly settlementButton = $("settlement-button");
+  /** What the settlement bar's buttons select, in order; number keys index this while it is open. */
+  settlementSlots: number[] = [];
+  settlementOpen = false;
+  private settlementKey = "";
   private readonly autoAttack = $("auto-attack");
   private readonly lockAim = $("lock-aim");
   private readonly tooltip = $("tooltip");
@@ -128,35 +134,61 @@ export class Hud {
       ...(s.secondary !== NO_WEAPON ? [HELD_SECONDARY] : []),
       ...[...s.items].sort((a, b) => ITEMS[a].group - ITEMS[b].group),
     ];
-    const els = this.slots.map((slot, i) => {
-      const el = document.createElement("div");
-      el.className = "slot";
-      el.dataset.item = String(slot);
-      const keyEl = document.createElement("span");
-      keyEl.className = "key";
-      keyEl.textContent = String(i + 1);
-      const weapon = this.slotWeapon(slot, s);
-      const icon = Object.assign(document.createElement("img"), {
-        className: "icon", alt: "", src: weapon !== null ? weaponIconUrl(weapon, s.skins[weapon] ?? 0) : itemIconUrl(slot),
-      });
-      const label = document.createElement("span");
-      label.className = "cost";
-      label.textContent = weapon !== null ? (costText(WEAPONS[weapon].cost) || WEAPONS[weapon].name) : costText(ITEMS[slot].cost);
-      el.append(keyEl, icon, label);
-      el.onclick = () => this.onSelect(slot);
-      el.onmouseenter = () => {
-        this.hovered = slot;
-        this.renderTooltip();
-      };
-      el.onmouseleave = () => {
-        this.hovered = null;
-        this.renderTooltip();
-      };
-      return el;
-    });
-    this.hotbar.replaceChildren(...els);
-    if (this.hovered !== null && !this.slots.includes(this.hovered)) this.hovered = null;
+    this.hotbar.replaceChildren(...this.slots.map((slot, i) => this.slotElement(slot, i, s)));
+    if (this.hovered !== null && !this.slots.includes(this.hovered) && !this.settlementSlots.includes(this.hovered)) this.hovered = null;
     this.updateHeld(this.held);
+  }
+
+  /** One hotbar button: number key, icon, cost; hovering shows the tooltip. */
+  private slotElement(slot: number, i: number, s: StatsMsg): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "slot";
+    el.dataset.item = String(slot);
+    const keyEl = document.createElement("span");
+    keyEl.className = "key";
+    keyEl.textContent = String(i + 1);
+    const weapon = this.slotWeapon(slot, s);
+    const icon = Object.assign(document.createElement("img"), {
+      className: "icon", alt: "", src: weapon !== null ? weaponIconUrl(weapon, s.skins[weapon] ?? 0) : itemIconUrl(slot),
+    });
+    const label = document.createElement("span");
+    label.className = "cost";
+    label.textContent = weapon !== null ? (costText(WEAPONS[weapon].cost) || WEAPONS[weapon].name) : costText(ITEMS[slot].cost);
+    el.append(keyEl, icon, label);
+    el.onclick = () => this.onSelect(slot);
+    el.onmouseenter = () => {
+      this.hovered = slot;
+      this.renderTooltip();
+    };
+    el.onmouseleave = () => {
+      this.hovered = null;
+      this.renderTooltip();
+    };
+    return el;
+  }
+
+  /**
+   * The settlement bar (B): posts, segments and furniture you have unlocked by
+   * age. It sits above the hotbar; while it is open, number keys pick from it.
+   */
+  private setSettlementItems(s: StatsMsg): void {
+    const unlocked = SETTLEMENT_ITEMS.filter((i) => settlementUnlocked(ITEMS[i], s.age, s.items));
+    this.settlementButton.onclick = () => this.toggleSettlement();
+    this.settlementButton.classList.toggle("hidden", unlocked.length === 0);
+    const key = unlocked.join(",");
+    if (key === this.settlementKey) return;
+    this.settlementKey = key;
+    this.settlementSlots = unlocked;
+    this.settlementBar.replaceChildren(...unlocked.map((slot, i) => this.slotElement(slot, i, s)));
+    if (unlocked.length === 0) this.toggleSettlement(false);
+    this.updateHeld(this.held);
+  }
+
+  /** Opens or closes the settlement bar; with no argument, flips it. */
+  toggleSettlement(open = !this.settlementOpen): void {
+    this.settlementOpen = open && this.settlementSlots.length > 0;
+    this.settlementBar.classList.toggle("hidden", !this.settlementOpen);
+    this.settlementButton.classList.toggle("open", this.settlementOpen);
   }
 
   /** Name, description, and for buildings how many you have out of the limit. */
@@ -247,6 +279,7 @@ export class Hud {
   updateStats(s: StatsMsg): void {
     this.stats = s;
     this.setItems(s);
+    this.setSettlementItems(s);
     this.renderTooltip();
     const rows: string[] = [];
     for (let i = 0; i < s.materials.length; i++) {
@@ -269,7 +302,7 @@ export class Hud {
 
   updateHeld(held: number): void {
     this.held = held;
-    for (const el of this.hotbar.children) {
+    for (const el of [...this.hotbar.children, ...this.settlementBar.children]) {
       el.classList.toggle("selected", Number((el as HTMLElement).dataset.item) === held);
     }
   }

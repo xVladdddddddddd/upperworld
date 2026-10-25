@@ -5,7 +5,7 @@
 import {
   BASE_MAX_XP, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
   PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WEAPONS, WeaponId,
-  type AnimalKindT, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
+  closestOnSegment, type AnimalKindT, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
 
 /**
@@ -29,6 +29,23 @@ export interface StaticEntity {
   readonly state: number;
 }
 
+/**
+ * The point of a static thing's solid shape nearest to (x, y): its centre, or
+ * for a segment the nearest point on the line between its ends. Collisions
+ * then treat that point as a circle of `radius`, so one rule covers both
+ * shapes. Writes into ANCHOR to avoid allocating in the hot loops.
+ */
+export const ANCHOR = { x: 0, y: 0 };
+export function anchor(s: StaticEntity, x: number, y: number): typeof ANCHOR {
+  const seg = s instanceof Structure ? s.seg : null;
+  if (seg) closestOnSegment(seg.ax, seg.ay, seg.bx, seg.by, x, y, ANCHOR);
+  else {
+    ANCHOR.x = s.x;
+    ANCHOR.y = s.y;
+  }
+  return ANCHOR;
+}
+
 export class Resource implements StaticEntity {
   readonly angle = 0;
   readonly ownerId = 0;
@@ -45,11 +62,31 @@ export class Resource implements StaticEntity {
   ) {}
 }
 
+/** A settlement segment's two ends: the nodes it joins and their positions. */
+export interface SegmentEnds {
+  readonly a: number;
+  readonly b: number;
+  readonly ax: number;
+  readonly ay: number;
+  readonly bx: number;
+  readonly by: number;
+}
+
 export class Structure implements StaticEntity {
   readonly kind: number;
   readonly def: ItemDef;
+  /** Drawn radius; for a segment, half its length (centre to each node). */
   readonly size: number;
+  /** Collision radius; for a segment, half its thickness around the line between its ends. */
   readonly radius: number;
+  /** Set for settlement segments; their shape is a thick line, not a circle. */
+  readonly seg: SegmentEnds | null;
+  /** Furniture: the closed room it stands in (0 = none, so it does nothing). */
+  roomId = 0;
+  /** The last player who damaged it (a broken barrel pays them). */
+  lastHitBy = 0;
+  /** Barrels: what they hold, by Material. */
+  readonly stored: number[] | null;
   hp: number;
   /** A pit trap becomes visible to everyone once it has caught someone. */
   revealed = false;
@@ -66,12 +103,25 @@ export class Structure implements StaticEntity {
     readonly y: number,
     readonly angle: number,
     readonly ownerId: number,
+    seg: SegmentEnds | null = null,
   ) {
     this.def = ITEMS[item];
     this.kind = STRUCTURE_KIND_BASE + item;
-    this.size = this.def.scale ?? 40;
-    this.radius = this.size * (this.def.colliderScale ?? 1);
+    this.seg = seg;
+    if (seg) {
+      this.size = Math.hypot(seg.bx - seg.ax, seg.by - seg.ay) / 2;
+      this.radius = this.def.scale!;
+    } else {
+      this.size = this.def.scale ?? 40;
+      this.radius = this.size * (this.def.colliderScale ?? 1);
+    }
     this.hp = this.def.hp ?? 0;
+    this.stored = this.def.storage ? new Array<number>(MATERIAL_COUNT).fill(0) : null;
+  }
+
+  /** Radius of the circle that holds the whole shape, for the spatial grid. */
+  get gridRadius(): number {
+    return this.seg ? this.size + this.radius : this.size;
   }
 
   /** Mines and saplings cannot be broken, as in moomoo. */

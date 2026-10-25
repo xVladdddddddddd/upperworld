@@ -25,7 +25,7 @@ export interface Placement {
 }
 
 /** Why a spot is no good, or null if it is fine. "blocked" covers plain overlaps. */
-export type PlaceProblem = "bounds" | "river" | "blocked" | "blocker";
+export type PlaceProblem = "bounds" | "river" | "blocked" | "blocker" | "room";
 
 /** Map edges and the river, which no building may touch. */
 export function terrainProblem(x: number, y: number, scale: number): PlaceProblem | null {

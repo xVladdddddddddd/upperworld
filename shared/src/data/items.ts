@@ -6,6 +6,7 @@
 // whose `age` is the next unclaimed age, and an item with `pre` replaces that
 // earlier item in your hotbar (stone wall replaces wood wall). Ages 3, 6, 10,
 // 16 and 22 hold no items, because the class tree (classes.ts) picks there.
+// Settlement rows (`settlement: true`) are never cards: they unlock by age alone.
 
 import { Material, type MaterialId } from "./resources.ts";
 
@@ -35,6 +36,22 @@ export const ItemId = {
   Platform: 22,
   FarmPlot: 23,
   Anvil: 24,
+  // Settlement add-on (settlement.ts). Unlocked by age, no cards.
+  Post: 25,
+  WoodWallSegment: 26,
+  Door: 27,
+  Fence: 28,
+  Window: 29,
+  StoneWallSegment: 30,
+  IronWallSegment: 31,
+  Bed: 32,
+  Barrel: 33,
+  Workbench: 34,
+  Furnace: 35,
+  WeaponRack: 36,
+  Rug: 37,
+  Table: 38,
+  Lamp: 39,
 } as const;
 export type ItemIdT = (typeof ItemId)[keyof typeof ItemId];
 
@@ -60,13 +77,22 @@ export const ItemGroup = {
   Platform: 13,
   Farm: 14,
   Anvil: 15,
+  Post: 16,
+  Segment: 17,
+  Bed: 18,
+  Barrel: 19,
+  Workbench: 20,
+  Furnace: 21,
+  Rack: 22,
+  Decor: 23,
 } as const;
 
 /** Moomoo's per-player limits for each building group. */
-export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1, 2, 12, 6, 1];
+export const GROUP_LIMITS: readonly number[] = [0, 30, 15, 7, 1, 2, 6, 12, 4, 3, 2, 1, 2, 12, 6, 1, 30, 40, 1, 2, 1, 1, 1, 6];
 export const GROUP_NAMES: readonly string[] = [
   "Food", "Wall", "Spike", "Windmill", "Mine", "Sapling", "Trap", "Boost pad",
   "Healing pad", "Blocker", "Teleporter", "Spawn pad", "Turret", "Platform", "Farm plot", "Anvil",
+  "Post", "Segment", "Bed", "Barrel", "Workbench", "Furnace", "Weapon rack", "Decoration",
 ];
 
 export interface Cost { readonly material: MaterialId; readonly amount: number }
@@ -129,9 +155,34 @@ export interface ItemDef {
   readonly anvil?: boolean;
   /** Purely visual rotation speed in radians per second. */
   readonly spin?: number;
+
+  // Settlement add-on (see settlement.ts). Classic buildings never need any of this.
+  /** Unlocked automatically once you reach `age` (no card), and picked from the settlement bar (B). */
+  readonly settlement?: boolean;
+  /** Also offered only once you own one of these items (the stone segment needs a stone or castle wall). */
+  readonly needs?: readonly ItemIdT[];
+  /** A corner that segments join: posts, and moomoo's walls. */
+  readonly node?: boolean;
+  /** Joins two nodes (SegmentKind); `scale` is half its thickness. */
+  readonly segment?: number;
+  /** Placed only inside your closed (roofed) room, and works only while the room stays closed. */
+  readonly furniture?: boolean;
+  /** Must be built within reach of your working workbench. */
+  readonly needsWorkbench?: boolean;
+  /** Barrel: holds this many resources in total, and keeps them when you die. */
+  readonly storage?: number;
+  /** Workbench: how far it reaches for `needsWorkbench` pieces. */
+  readonly workbench?: number;
+  /** Furnace: no snow slowdown within this radius, and food heals more. */
+  readonly warmth?: number;
+  /** Weapon rack: shows the owner's best weapon skin. */
+  readonly rack?: boolean;
 }
 
-const W = Material.Wood, F = Material.Food, S = Material.Stone, I = Material.Iron;
+const W = Material.Wood, F = Material.Food, S = Material.Stone, I = Material.Iron, C = Material.Coal;
+
+/** What a segment is, which decides what it blocks (settlement.ts). */
+export const SegmentKind = { Wall: 0, Door: 1, Fence: 2, Window: 3 } as const;
 const c = (...pairs: [MaterialId, number][]): Cost[] => pairs.map(([material, amount]) => ({ material, amount }));
 
 /** Indexed by ItemId. */
@@ -140,9 +191,9 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Cookie", description: "Restores 40 health", group: ItemGroup.Food, age: 2, pre: ItemId.Apple, cost: c([F, 15]), heal: 40 },
   { name: "Cheese", description: "Restores 30 health, then 10 per second for 5 seconds", group: ItemGroup.Food, age: 7, pre: ItemId.Cookie, cost: c([F, 25]), heal: 30, regen: 10, regenSeconds: 5 },
 
-  { name: "Wood wall", description: "Blocks enemies", group: ItemGroup.Wall, age: 1, cost: c([W, 10]), scale: 50, colliderScale: 1, hp: 380 },
-  { name: "Stone wall", description: "Sturdier wall", group: ItemGroup.Wall, age: 2, pre: ItemId.WoodWall, cost: c([S, 25]), scale: 50, colliderScale: 1, hp: 900 },
-  { name: "Castle wall", description: "The strongest wall", group: ItemGroup.Wall, age: 7, pre: ItemId.StoneWall, cost: c([S, 35]), scale: 52, colliderScale: 1, hp: 1500 },
+  { name: "Wood wall", description: "Blocks enemies", group: ItemGroup.Wall, age: 1, cost: c([W, 10]), scale: 50, colliderScale: 1, hp: 380, node: true },
+  { name: "Stone wall", description: "Sturdier wall", group: ItemGroup.Wall, age: 2, pre: ItemId.WoodWall, cost: c([S, 25]), scale: 50, colliderScale: 1, hp: 900, node: true },
+  { name: "Castle wall", description: "The strongest wall", group: ItemGroup.Wall, age: 7, pre: ItemId.StoneWall, cost: c([S, 35]), scale: 52, colliderScale: 1, hp: 1500, node: true },
 
   { name: "Spikes", description: "Hurts enemies that touch it", group: ItemGroup.Spike, age: 1, cost: c([W, 20], [S, 5]), scale: 49, colliderScale: 1, hp: 400, damage: 15 },
   { name: "Greater spikes", description: "Hurts enemies more", group: ItemGroup.Spike, age: 5, pre: ItemId.Spikes, cost: c([W, 30], [S, 10]), scale: 52, colliderScale: 1, hp: 500, damage: 25 },
@@ -169,6 +220,24 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Farm plot", description: "Grows 60 food every 2 minutes; hit it when ripe", group: ItemGroup.Farm, age: 5, cost: c([W, 40], [F, 20]), scale: 50, colliderScale: 0, hp: 0, farm: { stages: 3, stageSeconds: 40, food: 60, xp: 60 } },
   // Age 11 had no cards, and it has no "pre", so every player is offered it whatever they picked before.
   { name: "Anvil", description: "Hit it to forge your weapon into the next ore", group: ItemGroup.Anvil, age: 11, cost: c([W, 50], [S, 100], [I, 10]), scale: 45, colliderScale: 1, hp: 600, anvil: true },
+
+  // Settlement add-on, from the design doc's "Pieces" and "Furniture" tables.
+  // Segments: `scale` is half the thickness of the beam between two nodes.
+  { name: "Post", description: "A corner for segments; moomoo walls work as posts too", group: ItemGroup.Post, age: 6, settlement: true, cost: c([W, 10]), scale: 22, colliderScale: 1, hp: 400, node: true },
+  { name: "Wood wall segment", description: "Click two posts to join them", group: ItemGroup.Segment, age: 6, settlement: true, cost: c([W, 25]), scale: 11, colliderScale: 1, hp: 500, segment: SegmentKind.Wall },
+  { name: "Door", description: "Opens for you and your tribe only", group: ItemGroup.Segment, age: 6, settlement: true, cost: c([W, 30]), scale: 11, colliderScale: 1, hp: 400, segment: SegmentKind.Door },
+  { name: "Fence", description: "Low: arrows fly over it. Fence loops are pens", group: ItemGroup.Segment, age: 6, settlement: true, cost: c([W, 15]), scale: 7, colliderScale: 1, hp: 250, segment: SegmentKind.Fence },
+  { name: "Window", description: "Your arrows pass out; enemy arrows don't come in", group: ItemGroup.Segment, age: 8, settlement: true, cost: c([W, 20], [S, 10]), scale: 11, colliderScale: 1, hp: 400, segment: SegmentKind.Window },
+  { name: "Stone wall segment", description: "Sturdier; needs the stone wall", group: ItemGroup.Segment, age: 9, settlement: true, needs: [ItemId.StoneWall, ItemId.CastleWall], cost: c([S, 35]), scale: 13, colliderScale: 1, hp: 900, segment: SegmentKind.Wall },
+  { name: "Iron wall segment", description: "The strongest; build it near your workbench", group: ItemGroup.Segment, age: 12, settlement: true, needsWorkbench: true, cost: c([S, 30], [I, 10]), scale: 14, colliderScale: 1, hp: 1500, segment: SegmentKind.Wall },
+  { name: "Bed", description: "Heals 10 health per second while you lie on it", group: ItemGroup.Bed, age: 6, settlement: true, furniture: true, cost: c([W, 50], [F, 20]), scale: 34, colliderScale: 0, hp: 300, healPerSecond: 10 },
+  { name: "Barrel", description: "Hit it to store resources, F to take them; keeps them when you die", group: ItemGroup.Barrel, age: 8, settlement: true, furniture: true, cost: c([W, 60]), scale: 26, colliderScale: 1, hp: 400, storage: 500 },
+  { name: "Workbench", description: "Iron wall segments must be built near it", group: ItemGroup.Workbench, age: 9, settlement: true, furniture: true, cost: c([W, 80], [S, 40]), scale: 32, colliderScale: 1, hp: 500, workbench: 700 },
+  { name: "Furnace", description: "Warms you nearby: no snow slowdown, food heals 20% more", group: ItemGroup.Furnace, age: 11, settlement: true, furniture: true, cost: c([S, 60], [C, 20]), scale: 30, colliderScale: 1, hp: 600, warmth: 350 },
+  { name: "Weapon rack", description: "Shows off your best weapon skin", group: ItemGroup.Rack, age: 13, settlement: true, furniture: true, cost: c([W, 40], [I, 10]), scale: 30, colliderScale: 1, hp: 300, rack: true },
+  { name: "Rug", description: "Decoration", group: ItemGroup.Decor, age: 6, settlement: true, furniture: true, cost: c([W, 10]), scale: 36, colliderScale: 0, hp: 100 },
+  { name: "Table", description: "Decoration", group: ItemGroup.Decor, age: 6, settlement: true, furniture: true, cost: c([W, 20]), scale: 26, colliderScale: 1, hp: 150 },
+  { name: "Lamp", description: "Decoration", group: ItemGroup.Decor, age: 6, settlement: true, furniture: true, cost: c([W, 15]), scale: 14, colliderScale: 1, hp: 100 },
 ];
 
 /** What every new player starts with (moomoo's age 1 kit). */
