@@ -1,0 +1,69 @@
+# Decisions made on purpose
+
+What the owner asked for or approved, mostly while playtesting. Check here before changing behaviour.
+"Changed in 2.0" marks what the revamp altered and why.
+
+## Shape of the game
+
+- Moomoo.io's core loop is the baseline. Upperworld adds the class tree, ore tiers, settlements and cosmetic class helmets.
+- One 14400 x 14400 map: snow at the top, a river across the middle, desert at the bottom. No underground, no "black hole".
+- Death resets age, items and materials, as in moomoo. Buildings and hats stay until you leave.
+  *Changed in 2.0:* you earn double XP afterwards until you have made back half of what you lost.
+- Hats give stats; class helmets are looks only.
+- Classic moomoo building is a complete game on its own. Settlements are an optional add-on, never required.
+- Features must be easy to remove or swap back to moomoo's version.
+
+## Controls
+
+| Key | Does | Why |
+| --- | --- | --- |
+| E | Auto attack, weapons only | moomoo; it must never eat or build |
+| F | Lead an animal, open your chest | E was taken |
+| X | Lock rotation | asked for |
+| B | Settlement bar | |
+| Q / T / H / Enter | Food / tribes / hats / chat | |
+| R | Class ability | *added in 2.0* |
+| G | Demolish your own building | *added in 2.0* |
+| M | Mute | *added in 2.0* |
+
+## Fighting and building
+
+- Your own walls stop your own arrows; stand on a platform to shoot over them.
+- Pit traps catch animals. An animal on a lead is safe from you and your tribe.
+- Animals roam the whole map (`STAY_IN_BIOME = false`).
+- Pads (boost, heal, trap) work as soon as your edge touches them; a boost pad gives a velocity that fades.
+- A blocked building slides to the nearest free spot (`PLACE_SNAP`).
+- After placing or eating, the click is spent: the weapon does not swing until you release the button.
+- Spike, katana and axe damage was lowered on purpose after a playtest.
+- Melee weapons are held at a slant, out from the right hand (moomoo style). Approved; do not change the pose.
+- Hovering an item shows placed / limit.
+- *Changed in 2.0:* your swings no longer damage your own or your tribe's buildings (they repair them); use G to remove one.
+
+## Classes, ores, anvil
+
+- Class picks at ages 3, 6, 10, 16 and 22. Every player gets the anvil card at age 11.
+- The anvil upgrades one weapon at a time, in order: silver, sapphire, ruby, emerald, diamond.
+- Silver ore must look different from iron.
+- *Changed in 2.0:* ages that used to give nothing now give a perk card.
+
+## Settlements
+
+- Posts joined by segments; a closed loop becomes a roofed room; fence loops are pens. Moomoo walls count as posts.
+- Segment gap up to 220 units. Furniture works only inside a closed room.
+- Beds heal; they are not respawn points.
+- Chests (not barrels): 6 slots of up to 300, owner only, kept on death; whoever breaks one takes half.
+- *Changed in 2.0:* the first pieces unlock at age 4 instead of 6.
+
+## Bosses, maps, bots, menu
+
+- The Sun Pit has a zig-zag entrance too narrow for Dunehorn. Dunehorn fights like MOOSTAFA and breaks buildings; Cackle is a weaker charger.
+- Animals far from every player sleep, to keep the tick fast.
+- Custom maps are code files (`maps/*.ts`); an in-game editor may come later and save the same format.
+- Bots follow the same rules as people and come in five roles. They are on the leaderboard.
+- The menu sits over the live world; after dying you see the death screen, then the menu.
+- Hosting on a paid server: not yet. `npm run host` shares the game from the owner's PC.
+
+## Art
+
+- The five animal sprites from the concept art stay (cow, pig, chicken, rabbit, elk). Everything else may be redrawn, in the same style:
+  top-down, flat colours, thick dark outlines, two round hands.
