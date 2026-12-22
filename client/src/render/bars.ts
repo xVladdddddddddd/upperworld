@@ -92,5 +92,8 @@ function prune(): void {
   for (let i = 0; i < old.length / 2; i++) labels.delete(old[i][0]);
 }
 
-/** Text drawn before the web font arrived would keep the fallback font: forget it once the font is in. */
-if (typeof document !== "undefined" && document.fonts) void document.fonts.ready.then(() => labels.clear());
+/** Text drawn before the web font arrived kept the fallback font: forget it whenever a font comes in. */
+if (typeof document !== "undefined" && document.fonts) {
+  document.fonts.addEventListener("loadingdone", () => labels.clear());
+  void document.fonts.load(`600 20px ${FONT}`).then(() => labels.clear());
+}

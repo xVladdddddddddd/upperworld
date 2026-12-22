@@ -194,7 +194,7 @@ export function drawFlags(ctx: Ctx, p: RenderPlayer, now: number): void {
   }
   if (p.flags & PlayerFlag.Protected) {
     const k = 1 + Math.sin(now / 220) * 0.03;
-    circle(ctx, p.x, p.y, (r + 24) * k, "rgba(150, 215, 255, 0.24)", 5, "rgba(235, 250, 255, 0.85)");
+    circle(ctx, p.x, p.y, (r + 24) * k, "rgba(190, 232, 255, 0.18)", 5, "rgba(235, 250, 255, 0.85)");
     ctx.beginPath();
     ctx.arc(p.x, p.y, (r + 14) * k, Math.PI * 1.08, Math.PI * 1.42);
     ctx.lineWidth = 6;

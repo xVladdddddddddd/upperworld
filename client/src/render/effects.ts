@@ -79,10 +79,10 @@ export class Effects {
     bus.on("staticHit", ({ target: s, angle, blocked }) => {
       const colors = isStructureKind(s.kind) ? buildingChips(s.kind - STRUCTURE_KIND_BASE) : CHIPS[s.kind] ?? ROCKY;
       // The hit came from the other side of the thing: bits fly back toward the hitter.
-      const reach = s.size * 0.8, x = s.x - Math.cos(angle) * reach, y = s.y - Math.sin(angle) * reach;
+      const reach = s.size * 0.6, x = s.x - Math.cos(angle) * reach, y = s.y - Math.sin(angle) * reach;
       if (blocked) return this.sparks(x, y, angle + Math.PI, 5, ["#ffffff", "#ffe9a8"]);
       const leafy = s.kind === ResourceKind.Tree || s.kind === ResourceKind.PineTree || s.kind === ResourceKind.Bush || s.kind === ResourceKind.DesertBush;
-      this.chips(x, y, angle + Math.PI, 1.1, 5, colors, leafy);
+      this.chips(x, y, angle + Math.PI, 1.9, 4, colors, leafy);
     });
     bus.on("built", (s) => {
       for (let i = 0; i < 10; i++) this.dust(s.x, s.y, (i / 10) * TAU, s.size, 110);

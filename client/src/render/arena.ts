@@ -36,7 +36,7 @@ export function drawBossUnder(ctx: Ctx, kind: number, x: number, y: number, angl
     ctx.setLineDash([]);
   } else if (action === BossAction.Windup || action === BossAction.Aim) {
     // A lane along the way it is about to charge.
-    const lane = action === BossAction.Windup ? 0.42 : 0.2;
+    const lane = action === BossAction.Windup ? 0.6 : 0.28;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);

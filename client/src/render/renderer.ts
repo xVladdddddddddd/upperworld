@@ -96,7 +96,8 @@ export class Renderer {
   cameraY = MAP_SIZE / 2;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.ctx = canvas.getContext("2d")!;
+    // Every frame covers the whole canvas, so the browser needn't blend it with the page.
+    this.ctx = canvas.getContext("2d", { alpha: false })!;
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.round(window.innerWidth * dpr);
@@ -143,7 +144,7 @@ export class Renderer {
 
     this.soil.draw(ctx, left, top, w, h, this.scale, state.features);
     drawRiver(ctx, left, top, w, h, now, roads);
-    drawSea(ctx, state.coast, left, top, w, h);
+    drawSea(ctx, state.coast, left, top, w, h, undefined, now);
     drawBorderAndGrid(ctx, left, top, w, h, sea, settings.grid);
 
     // Sort statics into layers, skipping anything off screen.
@@ -285,7 +286,9 @@ export class Renderer {
   }
 
   private inWater(x: number, y: number, roads: boolean): boolean {
-    return y > RIVER_TOP + 10 && y < RIVER_BOTTOM - 10 && !(roads && onBridge(x));
+    if (y < RIVER_TOP + 10 || y > RIVER_BOTTOM - 10 || (roads && onBridge(x))) return false;
+    // A map's own bridge is made of platforms and the like.
+    return !this.ground.some((s) => Math.abs(s.x - x) < s.size && Math.abs(s.y - y) < s.size);
   }
 
   private onStone(x: number, y: number, roads: boolean): boolean {
