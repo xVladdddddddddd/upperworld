@@ -627,6 +627,7 @@ export class World {
           const tr = s.size + r;
           if (s instanceof Structure && s.def.trap && !a.trappedBy && !def.noTrap && !this.ledBy(a, s.ownerId) && dx * dx + dy * dy < tr * tr) {
             a.trappedBy = s.id;
+            this.effect(EffectKind.Trap, 0, s.x, s.y, 0);
             this.revealTrap(s);
           }
           continue;
@@ -1317,6 +1318,7 @@ export class World {
     p.vy += ny * push;
     const owner = this.players.get(st.ownerId) ?? null;
     const ownerName = owner?.name ?? "a spike";
+    this.effect(EffectKind.Spike, st.def.poisonDps ? 1 : 0, p.x - nx * PLAYER_RADIUS, p.y - ny * PLAYER_RADIUS, Math.atan2(ny, nx));
     this.damage(p, st.def.damage * (owner?.mods.defense ?? 1), ownerName, owner);
     if (st.def.poisonDps) this.poison(p, st.def.poisonDps, st.def.poisonSeconds ?? 0, ownerName);
   }
@@ -1340,6 +1342,7 @@ export class World {
     if (def.trap) {
       if (!this.isAlly(s.ownerId, p) && !p.trappedBy && this.tickNo >= p.protectedUntil) {
         p.trappedBy = s.id;
+        this.effect(EffectKind.Trap, 0, s.x, s.y, 0);
         this.revealTrap(s);
       }
       return;

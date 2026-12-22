@@ -13,6 +13,7 @@ const HINTS = {
   cards: [["Shift", "1"], "or click picks a card"],
   ability: [["R"], "uses your class ability"],
   settlement: [["B"], "opens walls, doors and furniture for a house"],
+  trapped: [["Click"], "to break the pit trap that holds you"],
   repair: [["Click"], "your own damaged building to repair it"],
   demolish: [["G"], "takes down your building under the mouse for half its cost"],
 } as const;
@@ -34,9 +35,13 @@ export class Hints {
     this.seen = new Set(Array.isArray(saved) ? saved : []);
   }
 
-  /** Shows this hint now, or after the one on screen. Does nothing the second time. */
-  show(h: Hint): void {
+  /** Shows this hint now, or after the one on screen. Does nothing the second time. `urgent` ones don't wait; the other comes back after. */
+  show(h: Hint, urgent = false): void {
     if (this.seen.has(h) || this.current === h || this.queue.includes(h)) return;
+    if (urgent && this.current) {
+      this.queue.unshift(h, this.current);
+      return this.next();
+    }
     this.queue.push(h);
     if (!this.current) this.next();
   }

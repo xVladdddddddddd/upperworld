@@ -3,7 +3,7 @@
 // across the front in both hands and swung by turning the whole player. Bows
 // are drawn and released.
 
-import { HELD_SECONDARY, HELD_WEAPON, ITEMS, PLAYER_RADIUS, PlayerFlag, SKINS, SKIN_COLORS, WEAPONS, WeaponId, isBuilding } from "@upperworld/shared";
+import { HELD_SECONDARY, HELD_WEAPON, ITEMS, PLAYER_RADIUS, PlayerFlag, SKINS, SKIN_COLORS, WeaponId, attackMs, isBuilding } from "@upperworld/shared";
 import type { RenderPlayer } from "../state.ts";
 import { drawBar, drawLabel, labelWidth } from "./bars.ts";
 import { CREAM, ENEMY, GOLD, MINE, PLAYER_OUTLINE, TRIBE } from "./colors.ts";
@@ -81,10 +81,19 @@ function drawHeldItem(ctx: Ctx, item: number): void {
   if (building && def.pps) ctx.drawImage(bladesSprite(item, full), x - s * BLADES_HALF, -s * BLADES_HALF, s * BLADES_HALF * 2, s * BLADES_HALF * 2);
 }
 
-/** How far through its swing a player is, 0 to 1; outside that range they aren't swinging. */
-function swingPhase(p: RenderPlayer, weapon: number, melee: boolean, renderTime: number): number {
-  const reloadMs = WEAPONS[weapon]?.reloadMs ?? 250;
-  return (renderTime - p.swingTime) / (melee ? reloadMs : Math.min(reloadMs, 300));
+/** How far through its reload a player is, 0 to 1 and beyond: the swing, or the bow being drawn again, takes all of it. */
+function attackPhase(p: RenderPlayer, weapon: number, renderTime: number): number {
+  return (renderTime - p.swingTime) / attackMs(weapon, p.cls, p.weaponSkin, p.hat);
+}
+
+/**
+ * How far back a bow's string is, 0 to 1. It snaps forward with the shot; the
+ * hand fetches the next arrow and has it fully drawn just as you can shoot again.
+ */
+function drawnBack(t: number): number {
+  if (t < 0 || t >= 1) return 1;
+  const k = clamp01((t - 0.3) / 0.65);
+  return k * k * (3 - 2 * k);
 }
 
 export function drawPlayerShadow(ctx: Ctx, p: RenderPlayer): void {
@@ -100,10 +109,12 @@ export function drawPlayer(ctx: Ctx, p: RenderPlayer, renderTime: number): void 
   const holdingWeapon = p.held === HELD_WEAPON || p.held === HELD_SECONDARY;
   const weapon = holdingWeapon ? p.weapon : WeaponId.Fists;
   const melee = weapon !== WeaponId.Fists && !isBow(weapon);
-  const t = swingPhase(p, weapon, melee, renderTime);
+  const t = attackPhase(p, weapon, renderTime);
   const swinging = t >= 0 && t < 1;
   // 0 -> 1 -> 0 over the swing: the hand goes out and comes back.
   const punch = swinging ? Math.sin(t * Math.PI) : 0;
+  /** The recoil of a shot: all of it at once, gone within a fifth of the reload. */
+  const kick = swinging ? Math.max(0, 1 - t * 5) : 0;
   const turn = !melee || !swinging ? 0 : t < SWING_OUT ? t / SWING_OUT : 1 - (t - SWING_OUT) / (1 - SWING_OUT);
 
   if (melee && swinging) drawTrail(ctx, p, weapon, t);
@@ -124,16 +135,16 @@ export function drawPlayer(ctx: Ctx, p: RenderPlayer, renderTime: number): void 
     // Hands closer together under the stock, which lies on top of them.
     hands(ctx, HAND_SPREAD * 0.75, skin);
     ctx.save();
-    ctx.translate(PLAYER_RADIUS + 14 - punch * 8, 0);
+    ctx.translate(PLAYER_RADIUS + 14 - kick * 11, 0);
     ctx.scale(CROSSBOW_SCALE, CROSSBOW_SCALE);
-    drawWeapon(ctx, weapon, 0, p.weaponSkin);
+    drawWeapon(ctx, weapon, drawnBack(t), p.weaponSkin);
     ctx.restore();
   } else if (isBow(weapon)) {
-    // The bow lies across the front, a hand on each limb. The string snaps forward when you shoot.
+    // The bow lies across the front, a hand on each limb.
     ctx.save();
-    ctx.translate(BOW_X, 0);
+    ctx.translate(BOW_X - kick * 5, 0);
     ctx.scale(BOW_SCALE, BOW_SCALE);
-    drawWeapon(ctx, weapon, (1 - punch) * 0.8, p.weaponSkin);
+    drawWeapon(ctx, weapon, drawnBack(t) * 0.8, p.weaponSkin);
     ctx.restore();
     hands(ctx, HAND_SPREAD, skin);
   } else {

@@ -6,7 +6,8 @@
 import { HELD_WEAPON, RULES, SKIN_COLORS, WeaponId, type DiedMsg } from "@upperworld/shared";
 import { DEATH_SCREEN_MS, MENU_ENABLED } from "./config.ts";
 import { formatNumber } from "./hud.ts";
-import { el, iconEl, uiIcon, type UiIcon } from "./icons.ts";
+import { el, iconEl, uiIcon } from "./icons.ts";
+import { lifeStats, loadRecords, recordLife } from "./records.ts";
 import { drawPlayer } from "./render/player.ts";
 import { fetchStatus, loadServers, type ServerEntry, type ServerStatus } from "./servers.ts";
 
@@ -158,6 +159,9 @@ export class Menu {
     this.deathText.classList.toggle("hidden", !message);
     this.deathText.textContent = message ?? "";
     if (!was) {
+      const best = loadRecords();
+      $("records").classList.toggle("hidden", !best);
+      if (best) $("records").replaceChildren(el("h2", "", "Your best"), lifeStats(best));
       this.nameInput.focus();
       this.drawPreview();
       this.refresh();
@@ -185,26 +189,18 @@ export class Menu {
    * "You died" over the world, how that life went, and a button to go again
    * straight away. With the menu off (testing) you respawn by yourself.
    */
-  showDeath(m: DiedMsg): void {
+  showDeath(m: DiedMsg, hasBuildings: boolean): void {
     this.hideDeath();
     this.deathShown = true;
     const card = $("death-card");
     const by = el("p", "death-by");
     if (m.killer) by.append("Killed by ", el("b", "", m.killer));
-    const stats = el("div", "death-stats");
-    const stat = (icon: UiIcon, value: string, label: string) => {
-      const s = el("div");
-      s.append(iconEl(uiIcon(icon)), el("b", "", value), el("small", "", label));
-      stats.append(s);
-    };
-    stat("xp", String(m.age), "age");
-    stat("sword", String(m.kills), m.kills === 1 ? "kill" : "kills");
-    stat("clock", `${Math.floor(m.seconds / 60)}:${String(m.seconds % 60).padStart(2, "0")}`, "alive");
-    stat("crown", formatNumber(m.score), "score");
+    // Lives with the menu off are tests with free materials: they set no records.
+    const stats = lifeStats(m, MENU_ENABLED ? recordLife(m) : undefined);
     const parts: HTMLElement[] = [by, stats];
     if (m.rested > 0) {
       const p = el("p", "death-rested");
-      p.append(iconEl(uiIcon("xp")), el("span", "", `Double XP at the start of your next life: +${formatNumber(m.rested)}. Your buildings are still standing.`));
+      p.append(iconEl(uiIcon("xp")), el("span", "", `Double XP at the start of your next life: +${formatNumber(m.rested)}.${hasBuildings ? " Your buildings are still standing." : ""}`));
       parts.push(p);
     }
     card.replaceChildren(...parts);

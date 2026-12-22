@@ -124,6 +124,8 @@ export class Bot {
   private buttons = 0;
   private select: number | null = null;
   private clickItem: number | null = null;
+  /** Scratch list for looking around, so a fight allocates nothing. */
+  private readonly near: Structure[] = [];
 
   constructor(
     readonly conn: Connection,
@@ -180,9 +182,9 @@ export class Bot {
     if (!p.trappedBy) return false;
     const t = this.w.players.get(this.targetId);
     if (t && !this.fleeing && Math.hypot(t.x - p.x, t.y - p.y) < PLAYER_RADIUS * (1 + PLAYER_HIT_SCALE) + WEAPONS[p.primary].range) return false;
-    const near: Structure[] = [];
-    this.w.structuresNear(p.x, p.y, 150, near);
-    const trap = near.find((s) => s.id === p.trappedBy);
+    this.near.length = 0;
+    this.w.structuresNear(p.x, p.y, 150, this.near);
+    const trap = this.near.find((s) => s.id === p.trappedBy);
     if (!trap) return false;
     this.select = HELD_WEAPON;
     this.aim = Math.atan2(trap.y - p.y, trap.x - p.x);
@@ -248,7 +250,11 @@ export class Bot {
     const at = fighting ? 0.45 + this.skill * 0.3 : 0.7;
     // Don't waste a cookie on a scratch.
     const heal = ITEMS[food].heal ?? 0;
-    if (p.hp < p.maxHp * at && p.maxHp - p.hp >= heal * 0.6) this.clickItem = food;
+    if (p.maxHp - p.hp < heal * 0.6) return;
+    // Good players also count hits: they eat when the next two would finish them.
+    const t = this.skill > 0.4 ? this.w.players.get(this.targetId) : undefined;
+    const close = t !== undefined && Math.hypot(t.x - p.x, t.y - p.y) < 260;
+    if (p.hp < p.maxHp * at || (close && p.hp <= WEAPONS[t.primary].damage * 2)) this.clickItem = food;
   }
 
   /** Age-up cards: the class path first, then the role's favourite buildings. */
@@ -648,6 +654,8 @@ export class Bot {
       const to: Point = home ?? [p.x - dx / d * 600, p.y - dy / d * 600];
       this.walk(p, to);
       this.useAbility(p, t, d, false);
+      // Something sharp in the way of whoever is right behind.
+      if (this.skill > 0.5 && d < 230) this.dropTrick(p, t, dx, dy);
       return;
     }
     // A bow needs wood (and sometimes iron) for every shot.
@@ -673,26 +681,63 @@ export class Bot {
       const side = aim + Math.PI + Math.sin(ph * 0.6) * 0.8;
       gx = t.x + Math.cos(side) * keep;
       gy = t.y + Math.sin(side) * keep;
-    } else if (d > 200) {
+    } else if (d > 220) {
       gx = t.x; gy = t.y;
+      // Zigzag into a bow, so arrows aimed at where you are heading miss.
+      if (t.held === HELD_SECONDARY && this.skill > 0.3 && d > 300) {
+        const weave = Math.sin(ph * 2.2) > 0 ? 0.7 : -0.7;
+        gx = p.x + Math.cos(aim + weave) * 300;
+        gy = p.y + Math.sin(aim + weave) * 300;
+      }
     } else {
-      const want = 95 + 35 * Math.sin(ph * (1 + this.skill));
+      // Fight from the end of your own weapon. With the longer one, good players
+      // stay where only they can hit; somebody stuck in a trap is hit from as far away as it goes.
+      const theirs = PLAYER_RADIUS * (1 + PLAYER_HIT_SCALE) + WEAPONS[t.primary].range;
+      const outreach = this.skill > 0.45 && (t.trappedBy !== 0 || reach > theirs + 8);
+      const want = outreach ? reach - 10 : reach * (0.66 + 0.16 * Math.sin(ph * (1 + this.skill)));
       const side = aim + Math.PI + (Math.sin(ph * 0.5) > 0 ? 0.8 : -0.8);
       gx = t.x + Math.cos(side) * want;
       gy = t.y + Math.sin(side) * want;
     }
+    if (this.skill > 0.3) [gx, gy] = this.roundSpikes(p, gx, gy);
     this.move = this.walker.steer(p, gx, gy, 18);
     if (d < reach + 25) this.buttons |= Button.AutoAttack;
     this.useAbility(p, t, d, useBow);
 
     // Moomoo's spike trick: drop spikes (or a trap) next to someone you are fighting.
-    if (this.role.fights === "hunt" && this.skill > 0.35 && d < 170 && this.w.tickNo - this.lastSpikeTick > 30) {
-      const trick = this.itemFor(p, this.rand() < 0.3 ? ItemGroup.Trap : ItemGroup.Spike);
-      if (trick !== undefined && this.canAfford(p, trick) && this.placedCount(trick) < GROUP_LIMITS[ITEMS[trick].group]) {
-        this.clickItem ??= trick;
-        this.lastSpikeTick = this.w.tickNo;
-      }
+    if (this.role.fights === "hunt" && this.skill > 0.35 && d < 170) this.dropTrick(p, t, dx, dy);
+  }
+
+  /** Puts spikes, or a trap if they aren't in one yet, between us and somebody close. */
+  private dropTrick(p: Player, t: Player, dx: number, dy: number): void {
+    // Somebody who can't walk away gets the spikes one after the other.
+    if (this.clickItem !== null || this.w.tickNo - this.lastSpikeTick <= (t.trappedBy ? 12 : 30)) return;
+    const trick = this.itemFor(p, !t.trappedBy && this.rand() < 0.3 ? ItemGroup.Trap : ItemGroup.Spike);
+    if (trick === undefined || !this.canAfford(p, trick) || this.placedCount(trick) >= GROUP_LIMITS[ITEMS[trick].group]) return;
+    this.aim = Math.atan2(dy, dx);
+    this.clickItem = trick;
+    this.lastSpikeTick = this.w.tickNo;
+  }
+
+  /** The way to (gx, gy), bent sideways past enemy spikes we are about to walk into. */
+  private roundSpikes(p: Player, gx: number, gy: number): Point {
+    const go = Math.atan2(gy - p.y, gx - p.x), far = Math.hypot(gx - p.x, gy - p.y);
+    this.near.length = 0;
+    this.w.structuresNear(p.x, p.y, 220, this.near);
+    for (const s of this.near) {
+      if (!s.def.damage || this.w.allied(p.id, s.ownerId) || s.ownerId === p.id) continue;
+      const d = Math.hypot(s.x - p.x, s.y - p.y);
+      if (d > far + s.radius) continue;
+      // Seen from here the spikes, with room for our own body, cover this angle to each side.
+      const at = Math.atan2(s.y - p.y, s.x - p.x);
+      const covers = Math.asin(Math.min(1, (s.radius + PLAYER_RADIUS + 14) / d));
+      const off = Math.atan2(Math.sin(go - at), Math.cos(go - at));
+      if (Math.abs(off) > covers) continue;
+      // Arrow keys only know eight directions, so aim a bit wide.
+      const turned = at + (off >= 0 ? 1 : -1) * (covers + 0.3);
+      return [p.x + Math.cos(turned) * 120, p.y + Math.sin(turned) * 120];
     }
+    return [gx, gy];
   }
 
   /** Presses R when the class ability would help right now; better players see the moment more often. */
@@ -849,7 +894,8 @@ export class Bot {
 
   /** Keys toward a spot, by way of a bridge or an arena's door if it takes one. */
   private steer(p: Player, x: number, y: number, dead: number): void {
-    const [nx, ny] = this.route.next(p.x, p.y, x, y, !!HATS[p.hat].waterImmune || p.mods.pathfinder);
+    const next = this.route.next(p.x, p.y, x, y, !!HATS[p.hat].waterImmune || p.mods.pathfinder);
+    const [nx, ny] = this.skill > 0.15 ? this.roundSpikes(p, next[0], next[1]) : next;
     this.move = this.walker.steer(p, nx, ny, dead);
   }
 

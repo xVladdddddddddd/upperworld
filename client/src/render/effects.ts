@@ -307,6 +307,20 @@ export class Effects {
       case EffectKind.Repair:
         for (let i = 0; i < 5; i++) this.add(Look.Plus, x + this.spread(44), y + this.spread(36), { vy: -52, size: 8 + Math.random() * 4, life: 0.7, color: "#ffe27a" });
         return this.sparks(x, y, -Math.PI / 2, 4, ["#ffe9a8"], TAU);
+      case EffectKind.Trap: {
+        // The jaws snap shut: a ring closing in, and splinters and dust thrown up all round.
+        this.add(Look.Ring, x, y, { size: 78, grow: -190, spin: 11, life: 0.26, color: "#fff3d6" });
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU;
+          this.dust(x, y, a, 44, 130);
+          this.add(Look.Chip, x + Math.cos(a) * 46, y + Math.sin(a) * 46, { vx: Math.cos(a) * 80, vy: Math.sin(a) * 80, vz: 150 + Math.random() * 110, drag: 1.4, size: 5 + Math.random() * 5, rot: a, spin: this.spread(14), life: 0.7, color: this.pick(["#8a6a45", "#a5815a", "#6d5a42"]) });
+        }
+        return this.shake(0.3, x, y);
+      }
+      case EffectKind.Spike:
+        this.sparks(x, y, m.angle, 9, m.arg ? ["#a6e66f", "#ffffff", "#6fbf45"] : ["#ff8f7d", "#ffffff"], 1.5, 380);
+        for (let i = 0; i < 4; i++) this.dust(x, y, m.angle + this.spread(1), 20, 170);
+        return this.shake(0.22, x, y);
     }
   }
 

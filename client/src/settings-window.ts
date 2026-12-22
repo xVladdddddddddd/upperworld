@@ -46,6 +46,7 @@ export class SettingsWindow {
       this.slider("volume", "Volume"),
       this.toggleRow("muted", "Mute everything", "M"),
       el("h3", "", "Picture"),
+      this.choice("uiSize", "Interface size", ["Small", "Normal", "Large"]),
       this.slider("shake", "Screen shake"),
       this.choice("particles", "Particles and weather", ["None", "Few", "All"]),
       this.toggleRow("night", "Dark nights"),

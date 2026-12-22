@@ -10,6 +10,7 @@ export * from "./data/classes.ts";
 export * from "./data/animals.ts";
 export * from "./data/skins.ts";
 export * from "./data/hats.ts";
+export * from "./data/attack.ts";
 export * from "./placement.ts";
 export * from "./settlement.ts";
 export * from "./map/types.ts";

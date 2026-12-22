@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, ClassId, HELD_WEAPON, ITEMS, ItemId, LAST_CARD_AGE, Move, PLAYER_HIT_SCALE, PLAYER_RADIUS, PLAYER_SPEED, RULES, ServerMsg, WEAPONS, WeaponId, isPerkCard,
+  Button, ClassId, EffectKind, HELD_WEAPON, ITEMS, ItemId, LAST_CARD_AGE, Move, PLAYER_HIT_SCALE, PLAYER_RADIUS, PLAYER_SPEED, RULES, ServerMsg, WEAPONS, WeaponId, isPerkCard,
   type ItemIdT,
 } from "@upperworld/shared";
 import { Structure } from "../src/entities.ts";
@@ -147,6 +147,51 @@ describe("pit traps", () => {
     expect(trap.hp).toBe(trap.maxHp);
     expect(sees(c, trap.id)).toBe(true);
     expect(sees(b, trap.id)).toBe(false);
+  });
+});
+
+describe("what everybody sees and hears", () => {
+  it("a trap closing and spikes biting are announced, once each", () => {
+    const { world, a, b, x, y } = pair(700);
+    const effects = (kind: number) => a.received.filter((m) => m.type === ServerMsg.Effect && m.kind === kind);
+    const trap = put(world, a, ItemId.PitTrap, x + 300, y);
+    Object.assign(b.player, { x: trap.x, y: trap.y });
+    run(world, 10);
+    expect(effects(EffectKind.Trap)).toHaveLength(1);
+
+    const c = connect(world, "c");
+    const spikes = put(world, a, ItemId.Spikes, x + 300, y + 200);
+    Object.assign(c.player, { x: spikes.x + 49 + PLAYER_RADIUS - 2, y: spikes.y });
+    run(world, 3);
+    const [bite, ...more] = effects(EffectKind.Spike) as { angle: number }[];
+    expect(more).toHaveLength(0);
+    expect(Math.cos(bite.angle)).toBeGreaterThan(0.9); // thrown to the right, away from them
+  });
+});
+
+describe("bots", () => {
+  it("walk round enemy spikes on their way into a fight", () => {
+    let stung = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      const world = new World({ animals: false, seed, bots: { count: 1, staggerTicks: 1, seed, roles: { pvp: 1, wanderer: 0, farmer: 0, builder: 0, raider: 0 } } });
+      const a = connect(world, "a");
+      run(world, 5);
+      const bot = world.bots!.list[0], p = bot.conn.player!;
+      (bot as { skill: number }).skill = 0.9;
+      const [x, y] = clearSpot(world, 480);
+      Object.assign(a.player, { x, y, age: 6 });
+      Object.assign(p, { x: x + 420, y: y + 5, age: 6, protectedUntil: 0 });
+      p.lastAttackerId = a.player.id;
+      p.lastAttackedTick = world.tickNo;
+      put(world, a, ItemId.Spikes, x + 230, y);
+      for (let i = 0; i < 50 && Math.hypot(p.x - x, p.y - y) > 150; i++) {
+        const before = p.lastStingTick;
+        world.tick();
+        if (p.lastStingTick !== before) stung++;
+      }
+      expect(Math.hypot(p.x - x, p.y - y)).toBeLessThan(200);
+    }
+    expect(stung).toBe(0);
   });
 });
 

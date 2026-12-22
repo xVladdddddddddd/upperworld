@@ -109,6 +109,10 @@ export const EffectKind = {
   Forge: 6,
   /** Your swing fixed a building. */
   Repair: 7,
+  /** A pit trap closed on someone. */
+  Trap: 8,
+  /** Spikes bit someone. arg: 1 if they were poisoned ones. The angle is the way it throws them. */
+  Spike: 9,
 } as const;
 
 /** Feed line colours: arg of Feed. */

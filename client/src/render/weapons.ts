@@ -92,14 +92,16 @@ function nocked(ctx: Ctx, pull: number, depth: number, tip: string): void {
   poly(ctx, [depth + 28, 0, depth + 14, -6, depth + 14, 6], tip, 3);
 }
 
-function crossbow(ctx: Ctx, bolts: number): void {
+/** `pull` 1 is cocked. The bolts go on once the string is most of the way back; until then the groove is empty. */
+function crossbow(ctx: Ctx, bolts: number, pull: number): void {
   box(ctx, -30, -7, 58, 14, 4, WOOD, 4.5);
   box(ctx, -26, -4.5, 48, 4, 2, WOOD_LIGHT);
   ctx.save();
   ctx.translate(16, 0);
   bowArc(ctx, bolts > 1 ? 34 : 29, 12, edge, steel);
-  bowString(ctx, bolts > 1 ? 34 : 29, 14);
+  bowString(ctx, bolts > 1 ? 34 : 29, 14 * pull);
   ctx.restore();
+  if (pull < 0.6) return;
   for (let i = 0; i < bolts; i++) {
     const y = (i - (bolts - 1) / 2) * 10;
     line(ctx, [2, y * 0.6, 36, y], 6.5, OUTLINE);
@@ -111,7 +113,7 @@ function crossbow(ctx: Ctx, bolts: number): void {
 const BOW_HALF: Partial<Record<number, number>> = { [WeaponId.NormalBow]: 38, [WeaponId.LargeBow]: 48, [WeaponId.PoisonousBow]: 40 };
 
 /**
- * One weapon, grip at the origin. `pull` (0 to 1) draws a bow's string back.
+ * One weapon, grip at the origin. `pull` (0 to 1) draws a bow's or crossbow's string back.
  * `skin` (WeaponSkin) recolours blades and bows with the ore you earned it from.
  * Melee weapons are about as long as their reach, so what you see is what hits.
  * `held` gives them the long handle that both hands of a player grip; icons do
@@ -163,9 +165,9 @@ export function drawWeapon(ctx: Ctx, weapon: number, pull = 0, skin = 0, held = 
       return bowArc(ctx, half, 14, fill, light);
     }
     case WeaponId.Crossbow:
-      return crossbow(ctx, 1);
+      return crossbow(ctx, 1, pull);
     case WeaponId.TripleCrossbow:
-      return crossbow(ctx, 3);
+      return crossbow(ctx, 3, pull);
   }
 }
 
@@ -209,7 +211,7 @@ export function weaponIconUrl(weapon: number, skin = 0): string {
     ctx.rotate(-Math.PI / 4);
     ctx.scale(1.25, 1.25);
     ctx.translate(-8, 0);
-    drawWeapon(ctx, weapon, 0, skin);
+    drawWeapon(ctx, weapon, weapon === WeaponId.Crossbow || weapon === WeaponId.TripleCrossbow ? 1 : 0, skin);
   } else {
     ctx.rotate(-Math.PI / 4);
     const len = (WEAPON_LENGTH[weapon] ?? 100) + 24;
