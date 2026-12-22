@@ -2,9 +2,19 @@
 // and the client moves its own player with it ahead of the server's answer
 // (client/src/predict.ts), so both must read the same rule.
 
+import { Move } from "./protocol.ts";
 import { Biome, biomeAt } from "./biomes.ts";
-import { RIVER_CURRENT, RIVER_SPEED_MULT, SNOW_SPEED_MULT } from "./constants.ts";
+import { DT, MAP_SIZE, PLAYER_ACCEL, PLAYER_RADIUS, RIVER_CURRENT, RIVER_SPEED_MULT, SNOW_SPEED_MULT } from "./constants.ts";
 import { ROAD_SPEED_MULT, onBridge, onRoad } from "./data/roads.ts";
+
+/** Collision passes per tick; a few passes settle crowds without jitter. */
+export const COLLISION_PASSES = 2;
+/** Boost pads and teleporters wait this long before working on the same player again. */
+export const PAD_COOLDOWN_TICKS = 10;
+/** Boost pad launches and dashes fade to this fraction each tick (moomoo's launch carries about 500 units). */
+export const BOOST_DECAY = 0.85;
+/** How far from the coastline the sea stops you (the client draws a beach there). */
+export const COAST_MARGIN = 25;
 
 export interface TerrainFlags {
   /** This map has roads and bridges. */
@@ -58,4 +68,36 @@ export function sweepMove(x: number, y: number, dx: number, dy: number, blocked:
   }
   out.x = x;
   out.y = y;
+}
+
+/** The part of a player that moves. */
+export interface Mover { x: number; y: number; vx: number; vy: number; boostX: number; boostY: number }
+
+/**
+ * One tick of walking: `move` is the Move bits held, `speed` the full walking
+ * speed here, `push` the river. Collisions come after it. The server and the
+ * client's prediction both call this, so they can only disagree about what
+ * they know, not about how walking works.
+ */
+export function walkTick(m: Mover, move: number, speed: number, push: number, blocked: (x: number, y: number) => boolean): void {
+  let dx = (move & Move.Right ? 1 : 0) - (move & Move.Left ? 1 : 0);
+  let dy = (move & Move.Down ? 1 : 0) - (move & Move.Up ? 1 : 0);
+  if (dx !== 0 && dy !== 0) {
+    dx *= Math.SQRT1_2;
+    dy *= Math.SQRT1_2;
+  }
+  // Ease toward the target velocity instead of snapping to it; this gives
+  // moomoo's slight slide when you let go of a key.
+  m.vx += (dx * speed - m.vx) * PLAYER_ACCEL;
+  m.vy += (dy * speed - m.vy) * PLAYER_ACCEL;
+  sweepMove(m.x, m.y, (m.vx + m.boostX) * DT, (m.vy + m.boostY) * DT, blocked, m);
+  m.boostX *= BOOST_DECAY;
+  m.boostY *= BOOST_DECAY;
+  m.x += push * DT;
+  keepOnMap(m);
+}
+
+export function keepOnMap(m: { x: number; y: number }): void {
+  m.x = Math.min(MAP_SIZE - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, m.x));
+  m.y = Math.min(MAP_SIZE - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, m.y));
 }

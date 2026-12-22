@@ -39,7 +39,7 @@ export const CLASSES: readonly ClassDef[] = [
   { name: "", ...plain },
   { name: "Melee", ...plain, ability: AbilityId.Lunge },
   { name: "Archer", ...plain, ability: AbilityId.Roll },
-  { name: "Heavy Knight", ...plain, maxHpMult: 1.2, speedMult: 0.93, ability: AbilityId.GroundSlam },
+  { name: "Heavy Knight", ...plain, maxHpMult: 1.3, speedMult: 0.95, ability: AbilityId.GroundSlam },
   { name: "Samurai", ...plain, attackSpeedMult: 1.15, ability: AbilityId.DashStrike },
   { name: "Huntsman", ...plain, rangeMult: 1.25, ability: AbilityId.Volley },
   { name: "Scout", ...plain, speedMult: 1.1, ability: AbilityId.Smoke },
@@ -68,7 +68,7 @@ export const CLASS_CARDS: readonly ClassCard[] = [
   { name: "Normal bow", description: "A bow as your second weapon", age: 6, requires: ClassId.Melee, secondary: WeaponId.NormalBow },
   { name: "Sword", description: "A sword: better damage, mines tier 3 ores", age: 6, requires: ClassId.Archer, primary: WeaponId.Sword },
 
-  { name: "Heavy Knight", description: "An axe that breaks bases. +20% health, 7% slower. R: ground slam", age: 10, requires: ClassId.Melee, becomes: ClassId.HeavyKnight, primary: WeaponId.BasicAxe },
+  { name: "Heavy Knight", description: "An axe that breaks bases. +30% health, 5% slower. R: ground slam", age: 10, requires: ClassId.Melee, becomes: ClassId.HeavyKnight, primary: WeaponId.BasicAxe },
   { name: "Samurai", description: "A short katana. 15% faster attacks. R: dash strike", age: 10, requires: ClassId.Melee, becomes: ClassId.Samurai, primary: WeaponId.ShortKatana },
   { name: "Huntsman", description: "A large bow. +25% range. R: volley of arrows", age: 10, requires: ClassId.Archer, becomes: ClassId.Huntsman, secondary: WeaponId.LargeBow },
   { name: "Scout", description: "A large sword. 10% faster. R: smoke", age: 10, requires: ClassId.Archer, becomes: ClassId.Scout, primary: WeaponId.LargeSword },

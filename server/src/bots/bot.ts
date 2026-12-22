@@ -15,7 +15,7 @@
 // reaction time; walking and aiming update every tick.
 
 import {
-  ANIMALS, Behavior, Biome, Button, CLASSES, DESERT_START, GROUP_LIMITS, HATS, HELD_SECONDARY, HELD_WEAPON,
+  ANIMALS, ClassId, Behavior, Biome, Button, CLASSES, DESERT_START, GROUP_LIMITS, HATS, HELD_SECONDARY, HELD_WEAPON,
   HatAction, ITEMS, ItemGroup, MAP_SIZE, RULES, MAX_CHAT_LENGTH, Material, NO_WEAPON, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM,
   RIVER_TOP, SKINS, SNOW_END, TICK_RATE, TribeAction, WEAPONS, WeaponId, biomeAt, nextSkin,
   isPerkCard, type ItemIdT, type Point,
@@ -406,7 +406,8 @@ export class Bot {
     // Whoever just hit us.
     if (w.tickNo - p.lastAttackedTick < GRUDGE_TICKS) {
       const q = w.players.get(p.lastAttackerId);
-      if (valid(q)) return q;
+      // Bots chopping the same tree forgive each other's stray swings, unless it starts to hurt.
+      if (valid(q) && (q.age >= FAIR_GAME_AGE || !this.society.botById(q.id) || p.hp < p.maxHp * 0.6)) return q;
     }
     // Whoever is hitting a tribemate nearby.
     for (const ally of w.players.values()) {
@@ -423,12 +424,14 @@ export class Bot {
       }
     }
     // Hunters look for a fight once they have a real weapon and feel healthy.
-    if (this.role.fights === "hunt" && p.age >= 3 && p.hp > p.maxHp * 0.7) {
+    if (this.role.fights === "hunt" && p.age > FAIR_GAME_AGE && p.hp > p.maxHp * 0.7) {
       let best: Player | null = null;
       let bestD = 700 + this.skill * 400;
       for (const q of w.players.values()) {
         // Killing someone much younger pays next to nothing (RULES.kill), so nobody bothers.
         if (!valid(q) || q.age < FAIR_GAME_AGE || q.age < p.age * RULES.kill.weakBelow) continue;
+        // Nobody sane starts a fight they would run away from.
+        if (this.power(q) > this.power(p) * 1.5) continue;
         const d = dist(q);
         if (d < bestD) { best = q; bestD = d; }
       }
@@ -634,7 +637,9 @@ export class Bot {
     }
     // A bow needs wood (and sometimes iron) for every shot.
     const bow = p.secondary !== NO_WEAPON && WEAPONS[p.secondary].cost.every((c) => p.materials[c.material] >= c.amount);
-    const useBow = bow && (d > 260 || p.primary === WeaponId.Fists);
+    // Archers live by the bow; everybody else only pokes with it on the way in.
+    const archer = p.primary === WeaponId.Fists || p.cls === ClassId.Archer || p.cls === ClassId.Huntsman;
+    const useBow = bow && d > (archer ? 220 : 450);
     this.select = useBow ? HELD_SECONDARY : HELD_WEAPON;
     const w = WEAPONS[useBow ? p.secondary : p.primary];
     const reach = useBow ? w.range * 0.8 : PLAYER_RADIUS * 2 + w.range;
@@ -648,7 +653,7 @@ export class Bot {
     const ph = this.w.tickNo / 20 + p.id;
     const aim = Math.atan2(dy, dx);
     let gx: number, gy: number;
-    if (useBow) {
+    if (useBow && archer) {
       const keep = Math.min(reach * 0.75, 450);
       const side = aim + Math.PI + Math.sin(ph * 0.6) * 0.8;
       gx = t.x + Math.cos(side) * keep;

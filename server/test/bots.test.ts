@@ -71,7 +71,7 @@ describe("bots", () => {
   it("hunters go after a player once they have a class", () => {
     const world = only("pvp", 1, 3, false);
     const b = () => bots(world)[0];
-    minutes(world, 8, () => (b().conn.player?.age ?? 0) >= 4 && b().conn.player!.hp === b().conn.player!.maxHp);
+    minutes(world, 15, () => (b().conn.player?.age ?? 0) >= 5 && b().conn.player!.hp === b().conn.player!.maxHp);
     const p = body(b());
     expect(p.age).toBeGreaterThanOrEqual(4);
     const me = connect(world, "me");
@@ -93,7 +93,7 @@ describe("bots", () => {
   it("hunters leave protected and hidden players alone", () => {
     const world = only("pvp", 1, 3, false);
     const b = () => bots(world)[0];
-    minutes(world, 8, () => (b().conn.player?.age ?? 0) >= 4 && b().conn.player!.hp === b().conn.player!.maxHp);
+    minutes(world, 15, () => (b().conn.player?.age ?? 0) >= 5 && b().conn.player!.hp === b().conn.player!.maxHp);
     const p = body(b());
     const me = connect(world, "me");
     me.player.age = p.age;
@@ -107,17 +107,19 @@ describe("bots", () => {
   it("use their class ability in a fight", () => {
     const world = only("pvp", 1, 3, false);
     const b = () => bots(world)[0];
-    minutes(world, 8, () => (b().conn.player?.age ?? 0) >= 4 && b().conn.player!.hp === b().conn.player!.maxHp);
+    minutes(world, 15, () => (b().conn.player?.age ?? 0) >= 5 && b().conn.player!.hp === b().conn.player!.maxHp);
     const p = body(b());
     const me = connect(world, "me");
     me.player.age = p.age;
-    me.player.maxHp = me.player.hp = 5000;
     p.cls = ClassId.Huntsman;
     p.secondary = WeaponId.LargeBow;
     p.materials[Material.Wood] = 500;
     me.player.x = p.x + 250;
     me.player.y = p.y;
-    minutes(world, 1, () => p.abilityReady > 0 || p.hp <= 0);
+    minutes(world, 1, () => {
+      me.player.hp = 100; // stays standing
+      return p.abilityReady > 0;
+    });
     expect(p.abilityReady).toBeGreaterThan(0);
   });
 

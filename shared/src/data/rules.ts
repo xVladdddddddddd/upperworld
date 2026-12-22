@@ -11,13 +11,16 @@ export const RULES = {
   /** Health per second once nothing has hurt you for a while; faster inside your own closed room. perSecond 0 = off. */
   regen: { delaySeconds: 7, perSecond: 2, roomMult: 2.5 },
 
+  /** XP for each unit after the first in one hit, as a share: better tools fill your bag faster than they age you. 1 = moomoo. */
+  gatherXpExtra: 0.6,
+
   /** After dying you earn `mult` times the XP until you have made back this share of what you lost. share 0 = off. */
   rested: { share: 0.5, mult: 2 },
 
   /** What the killer gets. All zeros = moomoo (nothing). */
   kill: {
-    xpBase: 60,
-    xpPerAge: 40,
+    xpBase: 100,
+    xpPerAge: 60,
     goldPerAge: 10,
     /** Share of the victim's gold and of their other materials (dropped, not created twice). */
     goldShare: 0.2,

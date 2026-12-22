@@ -5,11 +5,11 @@
 
 import {
   ABILITIES, ARENAS, EffectKind, FeedKind, GOALS, HIDE_AFTER_MS, MapFeature, MarkKind, NIGHT_AGGRO_MULT, NIGHT_XP_MULT, PLACE_PROBLEM_TEXT, RULES, STAR,
-  canMount, darkness, encodeAbility, encodeEffect, encodeFeed, encodeGoal, encodeMark, encodePong, terrain, sweepMove, DASH_DEPTH, xpForAge, type GoalKind,
+  canMount, darkness, encodeAbility, encodeEffect, encodeFeed, encodeGoal, encodeMark, terrain, walkTick, COAST_MARGIN, COLLISION_PASSES, DASH_DEPTH, PAD_COOLDOWN_TICKS, xpForAge, type GoalKind,
   ANIMALS, ARENA_ENABLED, Behavior, BossAction, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
-  ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, Move, NO_STATIC, PLAYER_ACCEL,
-  PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES, RIVER_BOTTOM,
-  RIVER_TOP, SKIN_COLORS, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
+  ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, NO_STATIC,
+  PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES,
+  SKIN_COLORS, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
   angleDiff, biomeAt, clamp, encodeDamageText, encodeDied, encodeLeaderboard, encodeNotice,
   encodeProjectileAdd, encodeProjectileRemove, encodeSnapshot, encodeStaticHit, encodeStats,
   encodeUpgrades, encodeWelcome, isBuilding,
@@ -37,7 +37,7 @@ import { generateResources } from "./worldgen.ts";
 import { mapResources, onLand, placeMapBuildings, spotIn } from "./maploader.ts";
 import { Npcs } from "./npc.ts";
 import { Bots, type BotOptions } from "./bots/population.ts";
-import { abilityOf, cooldownTicks, dashHits, useAbility, type AbilityWorld } from "./abilities.ts";
+import { abilityOf, dashHits, useAbility, type AbilityWorld } from "./abilities.ts";
 import { countGoal } from "./goals.ts";
 import { Stars, isStar } from "./star.ts";
 
@@ -50,26 +50,18 @@ const MAX_AGE = 100;
 const SANDBOX_START_AGE = 13;
 /** Sandbox gold, enough to try every hat in the shop. */
 const SANDBOX_GOLD = 200000;
-/** Collision passes per tick; a few passes settle crowds without jitter. */
-const COLLISION_PASSES = 2;
 /** Static ids are u16 on the wire. Resources take the low ids, buildings the rest. */
 const MAX_STATIC_ID = 65535;
 /** After a spike or cactus hit, this many ticks pass before the next one can land. */
 const STING_COOLDOWN_TICKS = 5;
 /** Spikes shove you away this fast (units per second), as in moomoo. */
 const SPIKE_KNOCKBACK = 450;
-/** Boost pads and teleporters wait this long before working on the same player again. */
-const PAD_COOLDOWN_TICKS = 10;
 /** A furnace nearby makes food heal this much more. */
 const FURNACE_FOOD_MULT = 1.2;
-/** Boost pad launches fade to this fraction each tick (moomoo's launch carries about 500 units). */
-const BOOST_DECAY = 0.85;
 /** Turret shots fly at moomoo's 1.5 units per ms. */
 const TURRET_SHOT_SPEED = 1500;
 /** Platforms placed in the river act as bridges (set false for moomoo's rule: the current still pushes). */
 const PLATFORM_BRIDGES = true;
-/** How far from the coastline the sea stops you (the client draws a beach there). */
-const COAST_MARGIN = 25;
 /**
  * Animals further than this from every player (bots and NPCs count) stand
  * still: nobody is close enough to see them move, and on a quiet server they
@@ -1026,10 +1018,6 @@ export class World {
       for (const m of conn.pendingHat) this.hatAction(conn, m);
       conn.pendingHat.length = 0;
       const p = conn.player;
-      if (conn.pendingPing !== null) {
-        conn.send(encodePong(this.writer, conn.pendingPing));
-        conn.pendingPing = null;
-      }
       if (!p) {
         conn.pendingDemolish = null;
         conn.tapped = 0;
@@ -1219,19 +1207,6 @@ export class World {
     for (const p of this.players.values()) {
       if (p.trappedBy && !this.structures.has(p.trappedBy)) p.trappedBy = 0;
 
-      let dx = 0;
-      let dy = 0;
-      if (!p.trappedBy) {
-        if (p.move & Move.Up) dy -= 1;
-        if (p.move & Move.Down) dy += 1;
-        if (p.move & Move.Left) dx -= 1;
-        if (p.move & Move.Right) dx += 1;
-      }
-      if (dx !== 0 && dy !== 0) {
-        dx *= Math.SQRT1_2;
-        dy *= Math.SQRT1_2;
-      }
-
       const hat = HATS[p.hat];
       let speed = PLAYER_SPEED * CLASSES[p.cls].speedMult * (hat.speedMult ?? 1) * p.mods.speed;
       if (this.tickNo < p.slowUntil) speed *= p.slowMult;
@@ -1247,21 +1222,12 @@ export class World {
       terrain(p.x, p.y, f, this.ground);
       speed *= this.ground.speed;
 
-      // Ease toward the target velocity instead of snapping to it; this gives
-      // moomoo's slight slide when you let go of a key.
-      p.vx += (dx * speed - p.vx) * PLAYER_ACCEL;
-      p.vy += (dy * speed - p.vy) * PLAYER_ACCEL;
-      if (p.trappedBy) p.vx = p.vy = p.boostX = p.boostY = 0;
-
       const ox = p.x, oy = p.y;
-      this.mover = p;
-      sweepMove(p.x, p.y, (p.vx + p.boostX) * DT, (p.vy + p.boostY) * DT, this.dashBlocked, p);
-      p.boostX *= BOOST_DECAY;
-      p.boostY *= BOOST_DECAY;
-      if (!p.trappedBy) p.x += this.ground.push * DT;
-
-      p.x = clamp(p.x, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
-      p.y = clamp(p.y, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
+      if (p.trappedBy) p.vx = p.vy = p.boostX = p.boostY = 0;
+      else {
+        this.mover = p;
+        walkTick(p, p.move, speed, this.ground.push, this.dashBlocked);
+      }
       if (this.map?.coast) this.stayOnLand(p, ox, oy);
     }
   }
@@ -2137,7 +2103,7 @@ export class World {
   private gather(p: Player, material: number, amount: number, xpPerUnit: number): void {
     amount += (HATS[p.hat].extraGather ?? 0) + p.mods.gather;
     p.earn(material, amount);
-    this.addXp(p, xpPerUnit * amount);
+    this.addXp(p, xpPerUnit * (1 + (amount - 1) * RULES.gatherXpExtra));
     this.goal(p, "gather", material, amount);
   }
 
@@ -2282,7 +2248,8 @@ export class World {
   private harvest(p: Player, s: Structure): boolean {
     const farm = s.def.farm!;
     if (s.state < farm.stages) return false;
-    this.gather(p, Material.Food, farm.food, farm.xp / farm.food);
+    this.gather(p, Material.Food, farm.food, 0);
+    this.addXp(p, farm.xp);
     s.state = 0;
     s.growTicks = 0;
     this.resendStatic(s);

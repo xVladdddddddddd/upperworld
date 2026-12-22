@@ -160,7 +160,7 @@ describe("abilities", () => {
     expect(seen()).toBe(false);
     c.player.x = foe.player.x - 70;
     press(world, c, Button.Attack);
-    expect(foe.player.hp).toBeCloseTo(100 - WEAPONS[WeaponId.Fists].damage * 1.5);
+    expect(foe.player.hp).toBeCloseTo(100 - WEAPONS[WeaponId.Fists].damage * ABILITIES[AbilityId.Smoke].smoke!.ambushMult);
     run(world, 10);
     expect(seen()).toBe(true); // up close, and it is spent
   });

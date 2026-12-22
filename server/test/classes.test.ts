@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Button, CLASS_CARDS, CLASS_CARD_BASE, ClassId, DT_MS, HELD_SECONDARY, ITEMS, ItemId, Material, NO_WEAPON,
-  ServerMsg, WeaponId, type ItemIdT,
+  ServerMsg, WEAPONS, WeaponId, type ItemIdT,
   LAST_CARD_AGE, isPerkCard,
 } from "@upperworld/shared";
 import { chooseUpgrade, grantAgeUp, reloadTicks, upgradeOptions } from "../src/progression.ts";
@@ -86,15 +86,15 @@ describe("class tree", () => {
     expect(c.player.primary).toBe(WeaponId.BasicAxe);
   });
 
-  it("gives the Heavy Knight 20% more health and keeps the health fraction", () => {
+  it("gives the Heavy Knight 30% more health and keeps the health fraction", () => {
     const world = new World({ animals: false });
     const c = connect(world);
     c.player.cls = ClassId.Melee;
     c.player.hp = 50;
     atAge(c, 10);
     chooseUpgrade(c.player, card("Heavy Knight"));
-    expect(c.player.maxHp).toBe(120);
-    expect(c.player.hp).toBe(60);
+    expect(c.player.maxHp).toBe(130);
+    expect(c.player.hp).toBe(65);
   });
 
   it("makes the Samurai swing faster", () => {
@@ -143,7 +143,7 @@ describe("bows and projectiles", () => {
     expect(shooter.player.materials[Material.Wood]).toBe(10000 - 4);
     expect(target.received.some((m) => m.type === ServerMsg.ProjectileAdd)).toBe(true);
     run(world, 10);
-    expect(target.player.hp).toBe(100 - 22);
+    expect(target.player.hp).toBe(100 - WEAPONS[WeaponId.NormalBow].damage);
     expect(world.projectiles.size).toBe(0);
     const removed = shooter.received.find((m) => m.type === ServerMsg.ProjectileRemove);
     // It stopped at the target's body: 400 apart, minus both radii.
@@ -181,9 +181,9 @@ describe("bows and projectiles", () => {
     shooter.player.secondary = WeaponId.PoisonousBow;
     shootOnce(world, shooter);
     run(world, 10);
-    expect(target.player.hp).toBe(100 - 20);
+    expect(target.player.hp).toBe(100 - WEAPONS[WeaponId.PoisonousBow].damage);
     run(world, 4 * 20);
-    expect(target.player.hp).toBe(100 - 20 - 4 * 4);
+    expect(target.player.hp).toBe(100 - WEAPONS[WeaponId.PoisonousBow].damage - 4 * 4);
   });
 
   it("is stopped by an enemy wall, which takes the damage", () => {

@@ -49,8 +49,6 @@ export class Connection {
 
   /** G: demolish this building of yours. */
   pendingDemolish: number | null = null;
-  /** Client clocks to send back. */
-  pendingPing: number | null = null;
   /** Position in GOALS and progress on that goal; kept across deaths. */
   goal = 0;
   goalProgress = 0;

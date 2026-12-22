@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { ClientMsg, TICK_RATE, decodeClientMessage, type MapDef } from "@upperworld/shared";
+import { BinaryWriter, ClientMsg, TICK_RATE, decodeClientMessage, encodePong, type MapDef } from "@upperworld/shared";
 import { Connection } from "./connection.ts";
 import { startLoop } from "./loop.ts";
 import { World } from "./world.ts";
@@ -125,6 +125,7 @@ if (warmupMinutes > 0) {
 const humans = () => [...world.connections].filter((c) => !c.headless).length;
 const wss = new WebSocketServer({ server: http, path: "/ws", maxPayload: 1024 });
 
+const pongWriter = new BinaryWriter(16);
 /** Sockets that answered the last ping; see the heartbeat below. */
 const alive = new WeakSet<WebSocket>();
 
@@ -200,7 +201,8 @@ wss.on("connection", (ws: WebSocket) => {
           conn.pendingDemolish = msg.id;
           break;
         case ClientMsg.Ping:
-          conn.pendingPing = msg.time;
+          // Answered at once, not at the next tick: the client uses it to know how far ahead to predict.
+          conn.send(encodePong(pongWriter, msg.time));
           break;
         case ClientMsg.Hat:
           if (conn.pendingHat.length < 4) conn.pendingHat.push({ action: msg.action, hat: msg.hat });

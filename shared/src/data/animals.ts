@@ -164,7 +164,7 @@ export const ANIMALS: readonly AnimalDef[] = [
   { name: "Cow", biome: G, behavior: B.Passive, hp: 400, radius: 50, walkSpeed: 70, runSpeed: 220, ...calm, food: 60, xp: 100, count: 22, leadable: true },
   { name: "Lizard", biome: D, behavior: B.Skittish, hp: 60, radius: 26, walkSpeed: 120, runSpeed: 380, ...calm, food: 20, xp: 30, count: 25, leadable: false },
   { name: "Elk", biome: S, behavior: B.Neutral, hp: 600, radius: 54, walkSpeed: 90, runSpeed: 330, damage: 20, attackMs: 900, aggroRange: 0, food: 120, xp: 200, count: 16, leadable: false },
-  { name: "Bull", biome: G, behavior: B.Hostile, hp: 1000, radius: 58, walkSpeed: 90, runSpeed: 290, damage: 20, attackMs: 1000, aggroRange: 500, food: 100, xp: 300, count: 8, leadable: false },
+  { name: "Bull", biome: G, behavior: B.Hostile, hp: 1000, radius: 58, walkSpeed: 90, runSpeed: 290, damage: 20, attackMs: 1000, aggroRange: 420, food: 100, xp: 300, count: 8, leadable: false },
   { name: "Wolf", biome: S, behavior: B.Hostile, hp: 250, radius: 40, walkSpeed: 110, runSpeed: 320, damage: 8, attackMs: 500, aggroRange: 600, food: 50, xp: 150, count: 24, pack: [2, 3], leadable: false },
   { name: "Scorpion", biome: D, behavior: B.Hostile, hp: 200, radius: 34, walkSpeed: 100, runSpeed: 300, damage: 10, attackMs: 800, aggroRange: 450, poisonDps: 3, poisonSeconds: 3, food: 40, xp: 120, count: 16, leadable: false },
   // Bosses. Moomoo's arena had MOOSTAFA (18k hp) when its Bull had 1.8k; ours
