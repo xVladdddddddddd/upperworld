@@ -363,7 +363,7 @@ export class Hud {
 
     const bounty = s.streak * RULES.kill.bountyPerKill;
     const mine = $("my-score");
-    const text = s.streak > 0 ? `Streak ${s.streak}: ${bounty} gold on your head` : "";
+    const text = s.streak > 0 ? `${s.streak} in a row: ${bounty} gold bounty on you` : "";
     if (mine.textContent !== text) mine.textContent = text;
   }
 
