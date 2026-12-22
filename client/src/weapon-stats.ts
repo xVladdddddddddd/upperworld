@@ -19,11 +19,12 @@ function statsOf(weapon: number, cls: number, skin: number, all: boolean): Stat[
   const damage = Math.round(w.damage * SKINS[skin].damageMult);
   const perSecond = 1000 / attackMs(weapon, cls, skin, 0);
   const range = w.range * (w.projectile ? CLASSES[cls].rangeMult : 1);
+  const walking = w.speedMult * CLASSES[cls].speedMult;
   const out: Stat[] = [
     { label: "damage", value: shots > 1 ? `${shots} x ${damage}` : String(damage), amount: damage * shots },
     { label: "per second", value: perSecond.toFixed(1), amount: perSecond },
     { label: w.projectile ? "range" : "reach", value: String(Math.round(range)), amount: range },
-    { label: "walking", value: `${Math.round(w.speedMult * 100)}%`, amount: w.speedMult },
+    { label: "walking", value: `${Math.round(walking * 100)}%`, amount: walking },
   ];
   if (!all || w.projectile) return out;
   const buildings = Math.round(damage * w.buildingMult);
