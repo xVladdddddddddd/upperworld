@@ -3,11 +3,11 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, HELD_WEAPON, ItemId, Material, Move, PLAYER_RADIUS, RESOURCES, ResourceKind, ServerMsg, TICK_RATE,
+  Button, HELD_WEAPON, ItemId, Material, Move, PLAYER_RADIUS, PlayerFlag, RESOURCES, ResourceKind, ServerMsg, TICK_RATE,
 } from "@upperworld/shared";
 import type { Resource } from "../src/entities.ts";
 import { World } from "../src/world.ts";
-import { connect } from "./helpers.ts";
+import { clearSpot, connect } from "./helpers.ts";
 
 /** Puts a player right next to a resource, facing it. */
 function standNextTo(p: { x: number; y: number }, r: Resource): number {
@@ -121,6 +121,30 @@ describe("World", () => {
     player.x = player.x < 7200 ? 13000 : 1000; // teleport far away
     world.tick();
     expect(new Set(removes())).toEqual(new Set(seen));
+  });
+});
+
+describe("what a swing tells the clients", () => {
+  /** The attacker's flags in the snapshot of its next swing, facing +x from a clear spot. */
+  const swingFlags = (targetDx: number | null): number => {
+    const world = new World();
+    const a = connect(world, "a"), b = connect(world, "b");
+    [a.player.x, a.player.y] = clearSpot(world);
+    [b.player.x, b.player.y] = targetDx === null ? [a.player.x, a.player.y + 1200] : [a.player.x + targetDx, a.player.y];
+    a.received.length = 0;
+    a.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+    world.tick();
+    for (const m of a.received) if (m.type === ServerMsg.Snapshot) return m.players.find((p) => p.id === a.player.id)!.flags;
+    throw new Error("no snapshot");
+  };
+
+  it("a swing that lands is a hit", () => {
+    expect(swingFlags(80) & (PlayerFlag.Swing | PlayerFlag.SwingHit)).toBe(PlayerFlag.Swing | PlayerFlag.SwingHit);
+  });
+
+  it("a swing at nothing, or at somebody behind you, is a miss", () => {
+    expect(swingFlags(null) & (PlayerFlag.Swing | PlayerFlag.SwingHit)).toBe(PlayerFlag.Swing);
+    expect(swingFlags(-80) & (PlayerFlag.Swing | PlayerFlag.SwingHit)).toBe(PlayerFlag.Swing);
   });
 });
 

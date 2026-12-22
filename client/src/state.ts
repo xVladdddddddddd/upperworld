@@ -60,6 +60,8 @@ export interface RenderPlayer {
   /** Server time (ms) of this player's most recent swing, and which hand. */
   swingTime: number;
   swingHand: number;
+  /** Whether that swing hit something: a miss turns the player further round. */
+  swingHit: boolean;
 }
 
 interface BufferedSnapshot {
@@ -151,7 +153,7 @@ export class GameState {
 
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
-  private readonly swings = new Map<number, { time: number; hand: number }>();
+  private readonly swings = new Map<number, { time: number; hand: number; hit: boolean }>();
   private readonly hurts = new Map<number, number>();
   readonly statics = new Map<number, StaticObject>();
   readonly projectiles = new Map<number, ProjectileObject>();
@@ -189,7 +191,7 @@ export class GameState {
       players.set(p.id, p);
       if (p.flags & PlayerFlag.Swing) {
         const prev = this.swings.get(p.id);
-        this.swings.set(p.id, { time: s.tick * DT_MS, hand: prev ? 1 - prev.hand : 0 });
+        this.swings.set(p.id, { time: s.tick * DT_MS, hand: prev ? 1 - prev.hand : 0, hit: (p.flags & PlayerFlag.SwingHit) !== 0 });
         bus.emit("swing", { id: p.id, weapon: p.weapon, x: p.x, y: p.y, mine: p.id === this.myId });
       }
       const before = this.snapshots[this.snapshots.length - 1]?.players.get(p.id);
@@ -298,6 +300,7 @@ export class GameState {
         hurtTime: this.hurts.get(pb.id) ?? -1e9,
         swingTime: swing?.time ?? -1e9,
         swingHand: swing?.hand ?? 0,
+        swingHit: swing?.hit ?? true,
       });
     }
     const me = this.predictor.active ? out.find((p) => p.id === this.myId) : undefined;

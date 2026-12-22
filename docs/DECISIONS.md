@@ -35,7 +35,11 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 - A blocked building slides to the nearest free spot (`PLACE_SNAP`).
 - After placing or eating, the click is spent: the weapon does not swing until you release the button.
 - Spike, katana and axe damage was lowered on purpose after a playtest.
-- Melee weapons are held at a slant, out from the right hand (moomoo style). Approved; do not change the pose.
+- Things are held as in moomoo, which the owner asked for with a screenshot after playing 2.0: melee weapons lie across the
+  front of the body in both hands, the blade out to the right; food and buildings sit in front between the hands. This
+  replaces the earlier pose, slanted forward out of the right hand.
+- A melee swing turns the whole player left and back, as in moomoo: a quarter turn when it hits something, half a turn when
+  it hits nothing. The first quarter of the reload goes out, the rest comes back. It is only drawing; hits land at once.
 - Hovering an item shows placed / limit.
 - *Changed in 2.0:* the axes hit harder again (basic 47, double 54): swinging only every 400 ms, they lost most duels.
   Now they match the swords there; against buildings they do about twice as much. The katanas went down a little more (34 and 39).

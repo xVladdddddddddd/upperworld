@@ -116,7 +116,7 @@ export class Menu {
     const beat = Math.floor(now / 1800);
     drawPlayer(ctx, {
       id: 0, x: 0, y: 0, angle: Math.atan2(this.lookY, this.lookX), hpPercent: 100, weapon: WeaponId.Fists, held: HELD_WEAPON, cls: 0,
-      weaponSkin: 0, hat: 0, name: "", skin: this.skin, flags: 0, age: 1, hurtTime: -1e9, swingTime: beat * 1800, swingHand: beat % 2,
+      weaponSkin: 0, hat: 0, name: "", skin: this.skin, flags: 0, age: 1, hurtTime: -1e9, swingTime: beat * 1800, swingHand: beat % 2, swingHit: true,
     }, now);
     requestAnimationFrame(this.drawPreview);
   };

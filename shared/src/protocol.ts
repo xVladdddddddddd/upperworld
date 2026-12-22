@@ -133,7 +133,7 @@ export const Move = { Up: 1, Down: 2, Left: 4, Right: 8 } as const;
  * you while it is on, but only with a weapon in hand (never food or buildings).
  */
 export const Button = { Attack: 1, AutoAttack: 2, Ability: 4 } as const;
-/** Bits of a player's snapshot flags. */
+/** Bits of a player's snapshot flags (sent as 16 bits). */
 export const PlayerFlag = {
   Swing: 1,
   /** In the middle of an ability: dashing, or in smoke. */
@@ -148,6 +148,8 @@ export const PlayerFlag = {
   Bush: 64,
   /** Held by a pit trap: can't move. */
   Trapped: 128,
+  /** This tick's melee swing hit something. The client turns further on a miss, as in moomoo. */
+  SwingHit: 256,
 } as const;
 
 const pos = (v: number) => clamp(Math.round(v), 0, MAP_SIZE);
@@ -440,7 +442,7 @@ export function encodeSnapshot(
   for (const p of players) {
     w.u16(p.id).u16(pos(p.x)).u16(pos(p.y)).u8(quantizeAngle(p.angle))
       .u8(Math.ceil((clamp(p.hp, 0, p.maxHp) / p.maxHp) * 100))
-      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls).u8(p.weaponSkin).u8(p.hat).u8(p.age);
+      .u8(p.weapon).u8(p.held).u16(p.flags).u8(p.cls).u8(p.weaponSkin).u8(p.hat).u8(p.age);
   }
   w.u16(animals.length);
   for (const a of animals) {
@@ -613,7 +615,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u8(); n > 0; n--) {
         players.push({
           id: r.u16(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()),
-          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(), weaponSkin: r.u8(), hat: r.u8(), age: r.u8(),
+          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u16(), cls: r.u8(), weaponSkin: r.u8(), hat: r.u8(), age: r.u8(),
         });
       }
       const animals: AnimalState[] = [];
