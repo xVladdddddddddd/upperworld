@@ -5,6 +5,7 @@
 
 import { Material } from "./resources.ts";
 import { ItemGroup } from "./items.ts";
+import { RULES } from "./rules.ts";
 
 export type GoalKind = "gather" | "place" | "eat" | "class" | "age" | "hat" | "hunt" | "ability" | "room" | "forge" | "boss" | "perk";
 
@@ -20,7 +21,7 @@ export interface GoalDef {
   readonly gold: number;
 }
 
-export const GOALS: readonly GoalDef[] = [
+const ALL_GOALS: readonly GoalDef[] = [
   { text: "Gather 30 wood", hint: "Hit trees with left click, or press E to keep hitting", kind: "gather", arg: Material.Wood, count: 30, xp: 120, gold: 20 },
   { text: "Gather 20 stone", hint: "Grey rocks give stone", kind: "gather", arg: Material.Stone, count: 20, xp: 120, gold: 20 },
   { text: "Build a windmill", hint: "Pick it from the bar and click. It earns gold for you", kind: "place", arg: ItemGroup.Mill, count: 1, xp: 200, gold: 40 },
@@ -37,3 +38,6 @@ export const GOALS: readonly GoalDef[] = [
   { text: "Forge your weapon", hint: "Build an anvil at age 11 and hit it with 100 silver", kind: "forge", count: 1, xp: 1000, gold: 300 },
   { text: "Defeat a boss or a fallen star", hint: "Arenas lie at the top and bottom of the middle road", kind: "boss", count: 1, xp: 1500, gold: 1000 },
 ];
+
+/** The goals of this game: one about a feature that is switched off would block all the ones after it. */
+export const GOALS: readonly GoalDef[] = ALL_GOALS.filter((g) => (g.kind !== "ability" || RULES.abilities) && (g.kind !== "perk" || RULES.perks));

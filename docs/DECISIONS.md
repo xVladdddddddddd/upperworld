@@ -22,8 +22,8 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 | X | Lock rotation | asked for |
 | B | Settlement bar | |
 | Q / T / H / Enter | Food / tribes / hats / chat | |
-| R | Class ability | *added in 2.0* |
-| G | Demolish your own building | *added in 2.0* |
+| R | Class ability | *off since the first 2.0 playtest* (`RULES.abilities`) |
+| G | Demolish your own building | *off*: moomoo's way is back (`RULES.hurtOwnBuildings`) |
 | M | Mute | *added in 2.0* |
 
 ## Fighting and building
@@ -42,7 +42,10 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 - *Changed in 2.0:* the same kill twice within three minutes pays a fifth, so friends can't farm each other.
 - *Changed in 2.0:* somebody touching your spikes no longer ends your spawn protection. Swinging, shooting, building or
   using your ability still does.
-- *Changed in 2.0:* your swings no longer damage your own or your tribe's buildings (they repair them); use G to remove one.
+- Your swings damage your own and your tribe's buildings, as in moomoo; that is how you remove one. 2.0 had changed this
+  (swings repaired, G removed for a refund) and the owner reversed it after the first playtest. Both ways stay in the
+  code: `hurtOwnBuildings` in `shared/src/data/rules.ts`.
+- Class abilities (R) are switched off for the same reason, with their code kept: `abilities` in the same file.
 
 ## Classes, ores, anvil
 

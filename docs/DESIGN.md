@@ -60,6 +60,8 @@ What the cards offer:
 | Huntsman | Archer, 10 | +25% bow range | Large bow, then Crossbow, then Triple crossbow | Volley |
 | Scout | Archer, 10 | 10% faster | Large sword, then Poisonous bow | Smoke |
 
+**Abilities are switched off** (`RULES.abilities = false`) since the owner's first playtest. With `true`, R does this:
+
 | Ability | What it does | Cooldown |
 | --- | --- | --- |
 | Lunge | Leap forward | 7 s |
@@ -128,7 +130,7 @@ Three random ones at each perk age. "Times" is how often you can take the same o
 | Wrecker | 30% more damage to buildings | 2 |
 | Finisher | 15% more damage to anyone below 40% health | 2 |
 | Gourmet | Food heals 25% more | 2 |
-| Adept | Ability ready 15% sooner | 2 |
+| Adept (only with abilities on) | Ability ready 15% sooner | 2 |
 | Beast hunter | 25% more damage to animals and bosses | 2 |
 | Pathfinder | Snow and rivers barely slow you | 1 |
 | Defender | Your spikes and turrets hit 20% harder | 2 |
@@ -165,8 +167,9 @@ Everyone starts with the apple, wood wall, spikes and windmill. "Replaces" cards
 | 9 | Spawn pad | 100 wood, 100 stone | 400 | You respawn here |
 | 11 | Anvil | 50 wood, 100 stone, 10 iron | 600 | Hit it to forge your weapon: silver, sapphire, ruby, emerald, diamond |
 
-- Your swings repair your own and your tribe's buildings: 10% of the health for 5% of the cost. **G** takes one of yours
-  down and returns half its cost.
+- Your swings damage your own and your tribe's buildings too, as in moomoo: that is how you remove one, and nothing comes
+  back. With `RULES.hurtOwnBuildings = false` they repair instead (10% of the health for 5% of the cost), and **G** takes
+  one of yours down and returns half its cost.
 - Breaking an enemy's building returns 35% of its cost and pays 1 XP per 20 health.
 - Hitting somebody's spikes with a melee weapon hurts you for a quarter of their damage.
 - How many you can have: wall 30, spike 15, windmill 7, mine 1, sapling 2, trap 6, boost pad 12, healing pad 4, blocker 3, teleporter 2, spawn pad 1, turret 2, platform 12, farm plot 6, anvil 1, post 30, segment 40, bed 1, chest 2, workbench 1, furnace 1, weapon rack 1, decoration 6.
@@ -293,7 +296,7 @@ A chain that teaches the game, one at a time. Dying keeps your place in it.
 | Build a windmill | 200 | 40 |
 | Choose your class | 200 | 40 |
 | Eat something | 120 | 20 |
-| Use your ability | 160 | 30 |
+| Use your ability (only with abilities on) | 160 | 30 |
 | Protect your windmills | 300 | 60 |
 | Hunt an animal | 300 | 50 |
 | Get a hat with a power | 400 | 0 |

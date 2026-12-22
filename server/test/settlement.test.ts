@@ -124,8 +124,9 @@ describe("segments", () => {
     expect(newest(world).seg).not.toBeNull();
     c.player.x = p.x - 90;
     c.player.y = p.y;
-    c.conn.pendingDemolish = p.id;
-    world.tick();
+    p.hp = 1;
+    c.player.primary = WeaponId.Sword;
+    use(world, c, 255, 0);
     expect([...world.structures.values()].some((s) => s.seg)).toBe(false);
   });
 
@@ -173,8 +174,9 @@ describe("rooms", () => {
 
     c.player.x = segs[0].x;
     c.player.y = segs[0].y + 90;
-    c.conn.pendingDemolish = segs[0].id;
-    world.tick();
+    segs[0].hp = 1;
+    c.player.primary = WeaponId.Sword;
+    use(world, c, 255, -Math.PI / 2);
     expect(world.settlements.rooms.size).toBe(0);
     expect(c.received.some((m) => m.type === ServerMsg.RoomRemove)).toBe(true);
   });
@@ -217,8 +219,9 @@ describe("furniture", () => {
 
     c.player.x = segs[2].x - 90;
     c.player.y = segs[2].y;
-    c.conn.pendingDemolish = segs[2].id;
-    world.tick();
+    segs[2].hp = 1;
+    c.player.primary = WeaponId.Sword;
+    use(world, c, 255, 0);
     expect(bed.roomId).toBe(0);
     c.player.hp = 50;
     c.player.x = bed.x;

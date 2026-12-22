@@ -42,11 +42,16 @@ export const RULES = {
   /** Breaking an enemy building returns part of its cost and some XP. Zeros = off. */
   raid: { refundShare: 0.35, xpPerHp: 0.05 },
 
-  /** Can your swings damage your own and your tribe's buildings? true = moomoo. */
-  hurtOwnBuildings: false,
-  /** Hitting your own damaged building fixes this share of its health for that share of its cost. perHit 0 = off. */
+  /**
+   * How you remove your own buildings. true = moomoo: you hit them until they
+   * break, your tribe's too. false = the 2.0 way: your swings repair them
+   * (`repair`) and G takes one down for a refund (`demolish`). One switch for
+   * both sides: the hints, the menu and the bots follow it.
+   */
+  hurtOwnBuildings: true,
+  /** Only when hurtOwnBuildings is false. Hitting your own damaged building fixes this share of its health for that share of its cost. perHit 0 = off. */
   repair: { perHit: 0.1, costShare: 0.05 },
-  /** G removes your own building nearby and returns part of its cost. reach 0 = off. */
+  /** Only when hurtOwnBuildings is false. G removes your own building nearby and returns part of its cost. reach 0 = off. */
   demolish: { reach: 170, refundShare: 0.5 },
 
   /** Hitting an enemy's spikes with a melee weapon returns this share of their damage. 0 = off. */
@@ -68,6 +73,7 @@ export const RULES = {
   roads: true,
   fallenStars: true,
   goals: true,
-  abilities: true,
+  /** Class abilities on R (data/abilities.ts). Off since the owner's first 2.0 playtest; true brings back the button, the goal and the perk. */
+  abilities: false,
   perks: true,
 };

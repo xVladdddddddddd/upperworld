@@ -59,6 +59,8 @@ Every rule below has a switch in `shared/src/data/rules.ts` or is a table row th
 
 Newest first. One line per step, so another session can continue from here.
 
+- 2026-12-22, after the owner's first playtest: class abilities off (`RULES.abilities`), own buildings break when hit again
+  (`RULES.hurtOwnBuildings`), fixed the picture shaking against trees (`client/src/predict.ts`) and the leaves flickering.
 - 2026-12-22: graphics, interface, sound, bots, balance and prediction done; docs/DESIGN.md written. 226 tests.
   Known gaps: Scout is weak from age 16 in simulated duels and Samurai the strongest; Huntsman and Scout have few samples;
   other players' streaks are not sent (only your own bounty shows); the sounds were measured, not yet judged by ear;

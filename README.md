@@ -52,10 +52,9 @@ To put it on a server that is always online, see [DEPLOY.md](DEPLOY.md).
 
 WASD or arrows to move, mouse to aim, left click or space to hit, E to toggle
 auto attack (weapons only, as in moomoo), X to lock your facing direction, F
-to put a nearby chicken, pig or cow on a lead (F again lets go). R uses your
-class ability, G takes down your own building under the cursor for half its
-cost, M mutes, and Escape opens the settings. Hitting your own damaged building
-repairs it. The hotbar starts with your weapon (1), then your bow once the class tree gives you
+to put a nearby chicken, pig or cow on a lead (F again lets go). M mutes and
+Escape opens the settings. To remove one of your own buildings, hit it until it
+breaks, as in moomoo. The hotbar starts with your weapon (1), then your bow once the class tree gives you
 one (2), then items: pick one with its number and click to use it (eat or
 place). Q selects your food. Hover a building to see how many you have placed
 out of its limit.
