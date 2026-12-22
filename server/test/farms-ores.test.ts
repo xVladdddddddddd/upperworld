@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Button, HELD_SECONDARY, ITEMS, ItemId, Material, SKINS, STRUCTURE_KIND_BASE, ServerMsg,
-  TICK_RATE, WeaponId, WeaponSkin,
+  TICK_RATE, WEAPONS, WeaponId, WeaponSkin,
 } from "@upperworld/shared";
 import { World } from "../src/world.ts";
 import { clearSpot, connect } from "./helpers.ts";
@@ -133,7 +133,7 @@ describe("anvil and ore weapon skins", () => {
     victim.player.x = x + 100;
     victim.player.y = y;
     hit(world, c);
-    expect(100 - victim.player.hp).toBeCloseTo(40 * 1.12);
+    expect(100 - victim.player.hp).toBeCloseTo(WEAPONS[WeaponId.Katana].damage * 1.12);
   });
 
   it("an enemy's anvil is just a building to break", () => {
@@ -168,8 +168,9 @@ describe("costs and score", () => {
 
   it("gems count toward the leaderboard score", () => {
     const { c } = setup();
-    c.player.materials[Material.Gold] = 10;
-    c.player.materials[Material.Diamond] = 2;
+    c.player.earn(Material.Gold, 10);
+    c.player.earn(Material.Diamond, 2);
+    c.player.materials[Material.Gold] = 0; // spending doesn't take points away
     expect(c.player.score).toBe(10 + 2 * 5);
   });
 

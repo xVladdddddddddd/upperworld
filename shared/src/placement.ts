@@ -11,6 +11,8 @@
 
 import { RIVER_BOTTOM, RIVER_TOP } from "./biomes.ts";
 import { MAP_SIZE, PLAYER_RADIUS } from "./constants.ts";
+import { ItemGroup, SegmentKind, type ItemDef } from "./data/items.ts";
+import { RULES } from "./data/rules.ts";
 
 /** Gap between your body and the building's edge. */
 export const PLACE_GAP = 5;
@@ -26,6 +28,15 @@ export interface Placement {
 
 /** Why a spot is no good, or null if it is fine. "blocked" covers plain overlaps. */
 export type PlaceProblem = "bounds" | "river" | "blocked" | "blocker" | "room";
+
+/** What to tell the player for each problem. */
+export const PLACE_PROBLEM_TEXT: Record<PlaceProblem, string> = {
+  bounds: "Can't build past the edge of the map",
+  river: "Can't build in the river",
+  blocked: "No room here: something is in the way",
+  blocker: "An enemy blocker is too close",
+  room: "Furniture goes inside your closed room",
+};
 
 /** Map edges and the river, which no building may touch. */
 export function terrainProblem(x: number, y: number, scale: number): PlaceProblem | null {
@@ -59,6 +70,18 @@ export function findPlacement(
     }
   }
   return first!;
+}
+
+/**
+ * May `def` overlap this building of your side? Spikes sit against walls,
+ * turrets on posts, traps in doorways. Corner posts never get in the way of a
+ * piece mounted on the wall next to them.
+ */
+export function canMount(def: ItemDef, on: ItemDef): boolean {
+  if (!RULES.mounts || !def.mounts) return false;
+  if (on.group === ItemGroup.Post) return true;
+  if (def.mounts === "wall") return on.segment !== undefined && on.segment !== SegmentKind.Fence;
+  return def.mounts === "door" && on.segment === SegmentKind.Door;
 }
 
 /** How much room an existing object takes from new buildings: its solid body, or its drawn size if you walk over it. */

@@ -2,8 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  ANIMALS, ARENA, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, SNOW_END, ServerMsg, TICK_RATE,
-  WeaponId, biomeAt, decodeClientMessage, encodeLead, BinaryWriter,
+  ANIMALS, ARENAS, MAP_SIZE, AnimalKind, Biome, Button, ClientMsg, ITEMS, ItemId, Material, PLAYER_RADIUS, RIVER_BOTTOM, RIVER_TOP, SNOW_END, ServerMsg, TICK_RATE,
+  WEAPONS, WeaponId, biomeAt, decodeClientMessage, encodeLead, BinaryWriter,
 } from "@upperworld/shared";
 import { AnimalState } from "../src/entities.ts";
 import { World } from "../src/world.ts";
@@ -19,6 +19,7 @@ function arena() {
   const [x, y] = clearSpot(world, 500);
   c.player.x = x;
   c.player.y = y;
+  c.player.age = 5; // old enough for predators to care (RULES.predatorsIgnoreBelowAge)
   return { world, c, x, y };
 }
 
@@ -32,7 +33,7 @@ describe("spawning", () => {
       expect(biome).toBe(ANIMALS[a.kind].biome);
     }
     // Bosses (count 0) live only in the Sun Pit, one per arena spawn.
-    ANIMALS.forEach((def, kind) => expect(counts.get(kind) ?? 0).toBe(def.count + ARENA.spawns.filter((sp) => sp.kind === kind).length));
+    ANIMALS.forEach((def, kind) => expect(counts.get(kind) ?? 0).toBe(def.count + ARENAS.flatMap((a) => a.spawns).filter((sp) => sp.kind === kind).length));
   });
 
   it("animals are not fenced into their biome: a cow can wander into the snow", () => {
@@ -89,6 +90,22 @@ describe("behaviour", () => {
     expect(chicken.x).toBeGreaterThan(x + 250);
   });
 
+  it("a bull leaves a newcomer alone until they hit it", () => {
+    const { world, c, x, y } = arena();
+    c.player.age = 1;
+    const bull = world.spawnAnimal(AnimalKind.Bull, x + 90, y);
+    bull.timer = 1000;
+    run(world, 2 * TICK_RATE);
+    expect(bull.state).not.toBe(AnimalState.Chase);
+    expect(c.player.hp).toBe(100);
+    bull.x = x + 90;
+    bull.y = y;
+    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+    run(world, 2 * TICK_RATE);
+    expect(bull.state).toBe(AnimalState.Chase);
+    expect(c.player.hp).toBeLessThan(100);
+  });
+
   it("a scorpion's sting poisons", () => {
     const { world, c, x } = arena();
     c.player.y = 13000; // the desert
@@ -129,7 +146,7 @@ describe("hunting", () => {
     world.tick();
     c.conn.input = { move: 0, aim: 0, buttons: 0 };
     run(world, 10);
-    expect(pig.hp).toBe(ANIMALS[AnimalKind.Pig].hp - 25);
+    expect(pig.hp).toBe(ANIMALS[AnimalKind.Pig].hp - WEAPONS[WeaponId.NormalBow].damage);
   });
 
   it("spikes hurt animals and credit the spike's owner", () => {
@@ -218,17 +235,21 @@ describe("leading", () => {
     expect(cow.hp).toBe(ANIMALS[AnimalKind.Cow].hp);
   });
 
-  it("a led animal follows you into the river and across it", () => {
-    const { world, c, x } = arena();
-    c.player.y = RIVER_TOP - 200;
-    const cow = world.spawnAnimal(AnimalKind.Cow, x, RIVER_TOP - 330);
-    c.conn.pendingLead = true;
-    world.tick();
-    c.conn.input = { move: 2, aim: Math.PI / 2, buttons: 0 }; // walk down
-    for (let i = 0; i < 40 * TICK_RATE && c.player.y < RIVER_BOTTOM + 300; i++) world.tick();
-    run(world, 3 * TICK_RATE);
-    expect(cow.leaderId).toBe(c.player.id);
-    expect(cow.y).toBeGreaterThan(RIVER_BOTTOM);
+  it("a led animal follows you across the river, wading or over a bridge", () => {
+    for (const x of [MAP_SIZE / 2 + 1500, MAP_SIZE - 2700]) {
+      const { world, c } = arena();
+      world.resources.length = 0;
+      c.player.x = x;
+      c.player.y = RIVER_TOP - 200;
+      const cow = world.spawnAnimal(AnimalKind.Cow, x, RIVER_TOP - 330);
+      c.conn.pendingLead = true;
+      world.tick();
+      c.conn.input = { move: 2, aim: Math.PI / 2, buttons: 0 }; // walk down
+      for (let i = 0; i < 40 * TICK_RATE && c.player.y < RIVER_BOTTOM + 300; i++) world.tick();
+      run(world, 3 * TICK_RATE);
+      expect(cow.leaderId).toBe(c.player.id);
+      expect(cow.y).toBeGreaterThan(RIVER_BOTTOM);
+    }
   });
 
   it("only friendly animals can be led", () => {

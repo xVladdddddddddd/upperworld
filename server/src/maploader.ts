@@ -4,7 +4,7 @@
 // placed once the NPCs who own them exist (placeMapBuildings).
 
 import {
-  ITEMS, MAP_SIZE, RESOURCES, RIVER_BOTTOM, RIVER_TOP, areaSize, createRng, distToPolygonEdge, inArea, inPolygon,
+  ITEMS, MAP_SIZE, RESOURCES, RIVER_BOTTOM, RIVER_TOP, areaSize, createRng, inArea, insideCoast,
   randomPointIn, type Area, type Building, type ItemIdT, type MapDef, type Point,
 } from "@upperworld/shared";
 import { Resource } from "./entities.ts";
@@ -16,9 +16,7 @@ const GAP = 45;
 
 /** On land: inside the coast (with `margin` to spare) or, with no coast, inside the map. */
 export function onLand(map: MapDef | null, x: number, y: number, margin = 0): boolean {
-  if (x < margin || y < margin || x > MAP_SIZE - margin || y > MAP_SIZE - margin) return false;
-  if (!map?.coast) return true;
-  return inPolygon(map.coast, x, y) && distToPolygonEdge(map.coast, x, y) >= margin;
+  return insideCoast(map?.coast, x, y, margin);
 }
 
 /** Circles that buildings will cover, so nature grows around them. */
@@ -90,7 +88,7 @@ export function mapResources(map: MapDef, seed: number): Resource[] {
   }
 
   if ((map.nature ?? "generate") === "generate") {
-    for (const r of generateResources(seed, false)) {
+    for (const r of generateResources(seed, false, false)) {
       if (onLand(map, r.x, r.y, r.size + 60) && free(r.x, r.y, r.size, 60)) add(r.kind, r.x, r.y, r.size);
     }
   }

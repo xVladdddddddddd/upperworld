@@ -34,8 +34,18 @@ export const RIVER_SPEED_MULT = 0.33;
 export const RIVER_CURRENT = 110;
 
 /** XP needed for age 2; each next age needs XP_GROWTH times more. */
-export const BASE_MAX_XP = 300;
+export const BASE_MAX_XP = 800;
 export const XP_GROWTH = 1.2;
+/** From this age on, ages grow by XP_GROWTH_LATE instead: a perk stays a few minutes away, not half an hour. */
+export const XP_LATE_AGE = 10;
+export const XP_GROWTH_LATE = 1.05;
+
+/** XP to get from `age` to the next one. */
+export function xpForAge(age: number): number {
+  const early = Math.min(age, XP_LATE_AGE) - 1;
+  const late = Math.max(0, age - XP_LATE_AGE);
+  return Math.round(BASE_MAX_XP * XP_GROWTH ** early * XP_GROWTH_LATE ** late);
+}
 
 export const MAX_NAME_LENGTH = 16;
 /** Moomoo's chat limit: short lines that fit in a bubble. */

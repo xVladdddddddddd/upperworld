@@ -7,10 +7,14 @@
 
 import {
   BASE_MAX_XP, ClassId, DT_MS, GROUP_LIMITS, HELD_WEAPON, INTERP_DELAY_MS, MATERIAL_COUNT, NO_STATIC,
-  NO_WEAPON, PLAYER_MAX_HP, PlayerFlag, STARTING_ITEMS, WeaponId, lerp, lerpAngle,
+  NO_WEAPON, PLAYER_MAX_HP, PlayerFlag, STARTING_ITEMS, STRUCTURE_KIND_BASE, VIEW_HEIGHT, VIEW_WIDTH, WeaponId, lerp, lerpAngle,
   type AnimalState, type LeaderboardEntry, type PlayerState, type ProjectileAddMsg, type SnapshotMsg, type StatsMsg,
-  type UpgradesMsg, pointInPolygon, type TribeInfo,
+  type UpgradesMsg, pointInPolygon, type TribeInfo, type AbilityMsg, type GoalMsg, type MarkMsg,
+  MapFeature, darkness,
 } from "@upperworld/shared";
+import { bus } from "./bus.ts";
+import { PREDICTION } from "./config.ts";
+import { Predictor } from "./predict.ts";
 
 export interface StaticObject {
   id: number;
@@ -23,9 +27,15 @@ export interface StaticObject {
   ownerId: number;
   /** Per-object state from the server, e.g. a farm plot's growth stage. */
   state: number;
+  /** Building health, 0 to 100; UNBREAKABLE (255) for nature and unbreakable things. */
+  hpPercent: number;
+  /** performance.now() when it appeared, and whether it was built just then (for the pop-in animation). */
+  born: number;
   /** Wiggle when hit: direction and the time it started (performance.now()). */
   wiggleAngle: number;
   wiggleStart: number;
+  /** performance.now() when its health last dropped, to show its bar for a while. */
+  hurtAt?: number;
 }
 
 /** A player as drawn this frame (interpolated). */
@@ -42,6 +52,11 @@ export interface RenderPlayer {
   hat: number;
   name: string;
   skin: number;
+  /** PlayerFlag bits: protected, slowed, poisoned, hidden, in an ability. */
+  flags: number;
+  age: number;
+  /** Server time (ms) this player was last hurt, for the flash; -1e9 for never. */
+  hurtTime: number;
   /** Server time (ms) of this player's most recent swing, and which hand. */
   swingTime: number;
   swingHand: number;
@@ -124,12 +139,20 @@ export class GameState {
   allies: number[] = [];
   /** The map's coastline, flat [x, y, ...]; empty on moomoo's map (no sea). */
   coast: number[] = [];
-  /** This server has the Sun Pit (the boss arena). */
-  arena = false;
+  /** MapFeature bits: which arenas this map has, and whether it has roads. */
+  features = 0;
+  /** Minimap marks by id, with when each one goes (performance.now()). */
+  readonly marks = new Map<number, MarkMsg & { until: number }>();
+  ability: AbilityMsg & { readyAt: number } = { id: 0, cooldownMs: 0, leftMs: 0, readyAt: 0 };
+  goal: GoalMsg = { index: 0, progress: 0, done: false };
+
+  /** Your own player, drawn ahead of the server's answer (predict.ts). */
+  readonly predictor = new Predictor(this);
 
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
   private readonly swings = new Map<number, { time: number; hand: number }>();
+  private readonly hurts = new Map<number, number>();
   readonly statics = new Map<number, StaticObject>();
   readonly projectiles = new Map<number, ProjectileObject>();
   readonly texts: FloatingText[] = [];
@@ -140,7 +163,7 @@ export class GameState {
     items: [...STARTING_ITEMS],
     primary: WeaponId.Fists, secondary: NO_WEAPON, cls: ClassId.None,
     placed: new Array<number>(GROUP_LIMITS.length).fill(0),
-    skins: [],
+    skins: [], perks: [], score: 0, streak: 0, rested: 0,
   };
   upgrades: UpgradesMsg = { points: 0, options: [] };
   leaderboard: LeaderboardEntry[] = [];
@@ -167,7 +190,10 @@ export class GameState {
       if (p.flags & PlayerFlag.Swing) {
         const prev = this.swings.get(p.id);
         this.swings.set(p.id, { time: s.tick * DT_MS, hand: prev ? 1 - prev.hand : 0 });
+        bus.emit("swing", { id: p.id, weapon: p.weapon, x: p.x, y: p.y, mine: p.id === this.myId });
       }
+      const before = this.snapshots[this.snapshots.length - 1]?.players.get(p.id);
+      if (before && p.hpPercent < before.hpPercent) this.hurts.set(p.id, s.tick * DT_MS);
       if (p.id === this.myId) this.held = p.held;
     }
     const animals = new Map<number, AnimalState>();
@@ -175,8 +201,23 @@ export class GameState {
     this.snapshots.push({ tick: s.tick, players, animals });
     if (this.snapshots.length > MAX_BUFFERED) this.snapshots.shift();
 
-    for (const a of s.staticAdds) this.statics.set(a.id, { ...a, wiggleAngle: 0, wiggleStart: -1e9 });
+    const now = performance.now();
+    const first = this.snapshots.length === 1;
+    for (const a of s.staticAdds) {
+      const old = this.statics.get(a.id);
+      const obj: StaticObject = { ...a, born: old ? old.born : -1e9, wiggleAngle: old?.wiggleAngle ?? 0, wiggleStart: old?.wiggleStart ?? -1e9,
+        hurtAt: old && a.hpPercent < old.hpPercent ? now : old?.hurtAt };
+      this.statics.set(a.id, obj);
+      // Something appearing well inside the screen was just built; at the edge it only scrolled into view.
+      const me = this.myId === null ? undefined : players.get(this.myId);
+      if (!old && !first && a.kind >= STRUCTURE_KIND_BASE && me
+        && Math.abs(a.x - me.x) < VIEW_WIDTH / 2 && Math.abs(a.y - me.y) < VIEW_HEIGHT / 2) {
+        obj.born = now;
+        bus.emit("built", obj);
+      }
+    }
     for (const id of s.staticRemoves) this.statics.delete(id);
+    if (PREDICTION) this.predictor.onSnapshot(s.tick, s.players, s.animals);
   }
 
   /** Server time we are drawing, in ms. */
@@ -252,14 +293,33 @@ export class GameState {
         hat: pb.hat,
         name: info?.name ?? "",
         skin: info?.skin ?? 0,
+        flags: pb.flags,
+        age: pb.age,
+        hurtTime: this.hurts.get(pb.id) ?? -1e9,
         swingTime: swing?.time ?? -1e9,
         swingHand: swing?.hand ?? 0,
       });
     }
+    const me = this.predictor.active ? out.find((p) => p.id === this.myId) : undefined;
+    if (me) {
+      me.x = this.predictor.x;
+      me.y = this.predictor.y;
+      me.angle = this.predictor.aim;
+    }
     return out;
   }
 
+  /** How dark it is right now, 0 (day) to 1 (night). */
+  darkness(): number {
+    return this.clockOffset === null ? 0 : darkness(this.renderTime() / DT_MS);
+  }
+
+  hasFeature(bit: (typeof MapFeature)[keyof typeof MapFeature]): boolean {
+    return (this.features & bit) !== 0;
+  }
+
   onProjectileAdd(m: ProjectileAddMsg): void {
+    bus.emit("shot", { x: m.x, y: m.y, angle: m.angle, kind: m.kind });
     this.projectiles.set(m.id, {
       x: m.x, y: m.y, angle: m.angle, speed: m.speed, kind: m.kind, start: m.tick * DT_MS, stopAt: m.range,
     });
@@ -275,9 +335,12 @@ export class GameState {
     if (p) p.stopAt = Math.min(p.stopAt, traveled);
   }
 
-  /** Damage (white) or healing (green, negative amount) number. */
+  /** Damage (white, red on yourself) or healing (green, negative amount) number. */
   addDamageText(x: number, y: number, amount: number): void {
-    this.addText(x, y, String(Math.abs(amount)), amount < 0 ? "#8ecc51" : "#fff");
+    const me = this.myId === null ? undefined : this.snapshots[this.snapshots.length - 1]?.players.get(this.myId);
+    const mine = !!me && Math.hypot(me.x - x, me.y - y) < 60;
+    this.addText(x, y, String(Math.abs(amount)), amount < 0 ? "#8ecc51" : mine ? "#ff8a7a" : "#fff");
+    bus.emit("damage", { x, y, amount, mine });
   }
 
   addText(x: number, y: number, text: string, color: string): void {
@@ -300,10 +363,13 @@ export class GameState {
   }
 
   reset(): void {
+    this.predictor.reset();
     this.chat.clear();
     this.allies = [];
     this.coast = [];
-    this.arena = false;
+    this.features = 0;
+    this.marks.clear();
+    this.hurts.clear();
     this.snapshots.length = 0;
     this.statics.clear();
     this.projectiles.clear();

@@ -20,6 +20,10 @@ export const AnimalKind = {
   Dunehorn: 9,
   Cackle: 10,
   SunUrn: 11,
+  /** The Frost Hollow's boss. */
+  Rimemaw: 12,
+  /** The fallen star event (events.ts). */
+  FallenStar: 13,
 } as const;
 export type AnimalKindT = (typeof AnimalKind)[keyof typeof AnimalKind];
 
@@ -42,7 +46,7 @@ export const Behavior = {
 } as const;
 
 /** What a boss is doing, sent to clients so they can draw the tell (shaking before a charge, dust, dizzy stars). */
-export const BossAction = { None: 0, Aim: 1, Windup: 2, Dash: 3, Recover: 4, Stunned: 5, Swing: 6 } as const;
+export const BossAction = { None: 0, Aim: 1, Windup: 2, Dash: 3, Recover: 4, Stunned: 5, Swing: 6, NovaWindup: 7 } as const;
 
 /**
  * A Brute's attack, after moomoo's MOOSTAFA: it rapidly turns to aim, pauses,
@@ -68,6 +72,18 @@ export interface SwingDef {
   /** Rest between attacks, and the chance it skips the rest and swings again at once. */
   readonly cooldownMs: number;
   readonly doubleChance: number;
+  /**
+   * Every `every` swings it rears up instead and slams: a ring of ice that
+   * hurts and slows everyone within `radius`. Buildings are safe from it.
+   */
+  readonly nova?: {
+    readonly every: number;
+    readonly windupMs: number;
+    readonly radius: number;
+    readonly damage: number;
+    readonly slowMult: number;
+    readonly slowMs: number;
+  };
 }
 
 /** A Charger's dash. Times are in milliseconds. */
@@ -148,7 +164,7 @@ export const ANIMALS: readonly AnimalDef[] = [
   { name: "Cow", biome: G, behavior: B.Passive, hp: 400, radius: 50, walkSpeed: 70, runSpeed: 220, ...calm, food: 60, xp: 100, count: 22, leadable: true },
   { name: "Lizard", biome: D, behavior: B.Skittish, hp: 60, radius: 26, walkSpeed: 120, runSpeed: 380, ...calm, food: 20, xp: 30, count: 25, leadable: false },
   { name: "Elk", biome: S, behavior: B.Neutral, hp: 600, radius: 54, walkSpeed: 90, runSpeed: 330, damage: 20, attackMs: 900, aggroRange: 0, food: 120, xp: 200, count: 16, leadable: false },
-  { name: "Bull", biome: G, behavior: B.Hostile, hp: 1000, radius: 58, walkSpeed: 90, runSpeed: 290, damage: 20, attackMs: 1000, aggroRange: 500, food: 100, xp: 300, count: 8, leadable: false },
+  { name: "Bull", biome: G, behavior: B.Hostile, hp: 1000, radius: 58, walkSpeed: 90, runSpeed: 290, damage: 20, attackMs: 1000, aggroRange: 420, food: 100, xp: 300, count: 8, leadable: false },
   { name: "Wolf", biome: S, behavior: B.Hostile, hp: 250, radius: 40, walkSpeed: 110, runSpeed: 320, damage: 8, attackMs: 500, aggroRange: 600, food: 50, xp: 150, count: 24, pack: [2, 3], leadable: false },
   { name: "Scorpion", biome: D, behavior: B.Hostile, hp: 200, radius: 34, walkSpeed: 100, runSpeed: 300, damage: 10, attackMs: 800, aggroRange: 450, poisonDps: 3, poisonSeconds: 3, food: 40, xp: 120, count: 16, leadable: false },
   // Bosses. Moomoo's arena had MOOSTAFA (18k hp) when its Bull had 1.8k; ours
@@ -176,5 +192,20 @@ export const ANIMALS: readonly AnimalDef[] = [
   {
     name: "Sun Urn", title: "SUN URN", biome: D, behavior: B.Still, hp: 12000, radius: 62, walkSpeed: 0, runSpeed: 0,
     ...calm, food: 0, xp: 800, count: 0, leadable: false, loot: [[M.Gold, 3000], [M.Ruby, 4]],
+  },
+  {
+    // The Frost Hollow's white bear: slower paws than Dunehorn, but every third attack is a ring of ice.
+    name: "Rimemaw", title: "RIMEMAW", biome: S, behavior: B.Brute, hp: 9000, radius: 86, walkSpeed: 70, runSpeed: 150,
+    damage: 18, attackMs: 1000, aggroRange: 700, food: 400, xp: 3000, count: 0, leadable: false, noTrap: true,
+    loot: [[M.Gold, 3500], [M.Sapphire, 30], [M.Emerald, 6]], buildingContactDamage: 120,
+    swing: {
+      range: 130, aimMs: 300, windupMs: 450, lungeMs: 250, lungeSpeed: 560, reach: 130, arc: 1.9, damage: 32, knockback: 480,
+      buildingDamage: 320, cooldownMs: 1100, doubleChance: 0.15,
+      nova: { every: 3, windupMs: 1100, radius: 380, damage: 22, slowMult: 0.45, slowMs: 2200 },
+    },
+  },
+  {
+    name: "Fallen star", title: "FALLEN STAR", biome: G, behavior: B.Still, hp: 2600, radius: 64, walkSpeed: 0, runSpeed: 0,
+    ...calm, food: 0, xp: 900, count: 0, leadable: false, loot: [[M.Gold, 1200]],
   },
 ];

@@ -3,17 +3,20 @@
 // (patrol lines, wander areas, gather spots). For checking a map file
 // without walking around it; not part of the game itself.
 
-import { Biome, ITEMS, MAP_SIZE, RIVER_BOTTOM, RIVER_TOP, SNOW_END, DESERT_START, areaBounds, type Area, type Point } from "@upperworld/shared";
+import { ITEMS, MAP_SIZE, SNOW_END, areaBounds, type Area, type Point } from "@upperworld/shared";
 import { drawAnimal } from "./render/animals.ts";
 import { drawSea } from "./render/coast.ts";
-import { GROUND_COLORS, OUT_OF_MAP, SEA } from "./render/colors.ts";
+import { OUT_OF_MAP, SEA } from "./render/colors.ts";
+import { drawGroundSimple } from "./render/ground.ts";
 import { itemSprite } from "./render/items.ts";
 import { drawRoof, drawSegment } from "./render/settlement.ts";
-import { resourceSprite } from "./render/sprites.ts";
+import { VARIANTS, resourceSprite } from "./render/sprites.ts";
 
 interface Preview {
   name: string;
   coast: number[];
+  /** MapFeature bits, when the server sends them: draws the roads. */
+  features?: number;
   resources: number[][];
   structures: { item: number; x: number; y: number; angle: number; size: number; seg?: number[] }[];
   rooms: { points: number[] }[];
@@ -68,12 +71,7 @@ function fitView(d: Preview): void {
 
 /** Ground, sea, buildings, nature and roofs, like the game draws them. (x, y, w, h) is the visible world rectangle. */
 function drawWorld(g: CanvasRenderingContext2D, d: Preview, x: number, y: number, w: number, h: number): void {
-  const band = (y0: number, y1: number, biome: number) => { g.fillStyle = GROUND_COLORS[biome]; g.fillRect(0, y0, MAP_SIZE, y1 - y0); };
-  band(0, SNOW_END, Biome.Snow);
-  band(SNOW_END, RIVER_TOP, Biome.Grassland);
-  band(RIVER_TOP, RIVER_BOTTOM, Biome.River);
-  band(RIVER_BOTTOM, DESERT_START, Biome.Grassland);
-  band(DESERT_START, MAP_SIZE, Biome.Desert);
+  drawGroundSimple(g, d.features ?? 0);
   drawSea(g, d.coast, x, y, w, h);
   const visible = (sx: number, sy: number, r: number) => sx + r > x && sx - r < x + w && sy + r > y && sy - r < y + h;
 
@@ -87,8 +85,8 @@ function drawWorld(g: CanvasRenderingContext2D, d: Preview, x: number, y: number
     else g.drawImage(itemSprite(s.item, s.size), -s.size * 1.15, -s.size * 1.15, s.size * 2.3, s.size * 2.3);
     g.restore();
   }
-  for (const [kind, rx, ry, size] of d.resources) {
-    if (visible(rx, ry, size * 1.2)) g.drawImage(resourceSprite(kind, size), rx - size * 1.1, ry - size * 1.1, size * 2.2, size * 2.2);
+  for (const [i, [kind, rx, ry, size]] of d.resources.entries()) {
+    if (visible(rx, ry, size * 1.2)) g.drawImage(resourceSprite(kind, size, i % VARIANTS, ry < SNOW_END), rx - size * 1.1, ry - size * 1.1, size * 2.2, size * 2.2);
   }
   for (const r of d.rooms) drawRoof(g, r.points);
 }

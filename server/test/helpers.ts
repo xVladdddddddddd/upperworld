@@ -9,13 +9,15 @@ export interface TestClient {
   player: Player;
 }
 
-/** Joins a fake client and runs one tick so it spawns. */
+/** Joins a fake client and runs one tick so it spawns. Spawn protection and out-of-combat healing are off: most tests count hits. */
 export function connect(world: World, name = "tester"): TestClient {
   const received: ServerMessage[] = [];
   const conn = new Connection((d) => received.push(decodeServerMessage(d)), () => {});
   world.addConnection(conn);
   conn.pendingJoin = { name, skin: 0 };
   world.tick();
+  conn.player!.protectedUntil = 0;
+  conn.player!.lastHurtTick = 1e9;
   return { conn, received, player: conn.player! };
 }
 

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, HatAction, HatId, Material, PLAYER_RADIUS, ServerMsg, TICK_RATE, WeaponId, type ServerMessage,
+  Button, HATS, HatAction, HatId, Material, PLAYER_RADIUS, ServerMsg, TICK_RATE, WeaponId, type ServerMessage,
 } from "@upperworld/shared";
 import { World } from "../src/world.ts";
 import { clearSpot, connect, type TestClient } from "./helpers.ts";
@@ -41,9 +41,10 @@ describe("hat shop", () => {
     hat(world, c, HatAction.Equip, HatId.BoosterHat);
     expect(c.player.hat).toBe(HatId.None);
 
+    const price = HATS[HatId.BoosterHat].price;
     hat(world, c, HatAction.Buy, HatId.BoosterHat);
-    expect(last(c, ServerMsg.Notice)?.text).toBe("Booster Hat costs 6000 gold");
-    c.player.materials[Material.Gold] = 7000;
+    expect(last(c, ServerMsg.Notice)?.text).toBe(`Booster Hat costs ${price} gold`);
+    c.player.materials[Material.Gold] = price + 1000;
     hat(world, c, HatAction.Buy, HatId.BoosterHat);
     expect(c.player.materials[Material.Gold]).toBe(1000);
     hat(world, c, HatAction.Buy, HatId.BoosterHat); // already yours: free

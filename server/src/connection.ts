@@ -22,6 +22,8 @@ export class Connection {
   pendingJoin: JoinMsg | null = null;
   /** The most recent input. The server keeps using it until a new one arrives. */
   input: InputMsg = { move: 0, aim: 0, buttons: 0 };
+  /** Buttons pressed at any moment since the last tick, so a very quick tap isn't lost. */
+  tapped = 0;
   pendingSelect: number | null = null;
   pendingUpgrade: number | null = null;
   /** F was pressed: pick up or drop an animal's lead. */
@@ -44,6 +46,17 @@ export class Connection {
    */
   readonly hats = new Set<number>(HATS.map((h, i) => (h.price === 0 ? i : -1)).filter((i) => i > 0));
   hat = 0;
+
+  /** G: demolish this building of yours. */
+  pendingDemolish: number | null = null;
+  /** Position in GOALS and progress on that goal; kept across deaths. */
+  goal = 0;
+  goalProgress = 0;
+  /** Bonus XP waiting for the next life (RULES.rested). */
+  rested = 0;
+  /** Ticks of the last "your base is under attack" mark and "X broke your Y" line. */
+  lastAlertTick = -1e9;
+  lastBrokenTick = -1e9;
 
   /** Where the camera is while no player is alive (start screen, after death). */
   viewX = MAP_SIZE / 2;

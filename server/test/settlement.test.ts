@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   Button, ChestAction, HELD_SECONDARY, ITEMS, ItemId, Material, PLAYER_RADIUS, SNOW_END, ServerMsg, TICK_RATE, WeaponId,
   type ItemIdT,
+  RULES,
 } from "@upperworld/shared";
 import type { Structure } from "../src/entities.ts";
 import { World } from "../src/world.ts";
@@ -121,11 +122,10 @@ describe("segments", () => {
     const p = post(world, c, x + 140, y);
     join(world, c, wall, p);
     expect(newest(world).seg).not.toBeNull();
-    p.hp = 1;
     c.player.x = p.x - 90;
     c.player.y = p.y;
-    c.player.primary = WeaponId.Sword;
-    use(world, c, 255, 0);
+    c.conn.pendingDemolish = p.id;
+    world.tick();
     expect([...world.structures.values()].some((s) => s.seg)).toBe(false);
   });
 
@@ -171,11 +171,10 @@ describe("rooms", () => {
     expect(add?.type === ServerMsg.RoomAdd && add.roofed).toBe(true);
     expect(world.settlements.rooms.size).toBe(1);
 
-    segs[0].hp = 1;
     c.player.x = segs[0].x;
     c.player.y = segs[0].y + 90;
-    c.player.primary = WeaponId.Sword;
-    use(world, c, 255, -Math.PI / 2);
+    c.conn.pendingDemolish = segs[0].id;
+    world.tick();
     expect(world.settlements.rooms.size).toBe(0);
     expect(c.received.some((m) => m.type === ServerMsg.RoomRemove)).toBe(true);
   });
@@ -216,11 +215,10 @@ describe("furniture", () => {
     run(world, TICK_RATE);
     expect(c.player.hp).toBeCloseTo(60, 0);
 
-    segs[2].hp = 1;
     c.player.x = segs[2].x - 90;
     c.player.y = segs[2].y;
-    c.player.primary = WeaponId.Sword;
-    use(world, c, 255, 0);
+    c.conn.pendingDemolish = segs[2].id;
+    world.tick();
     expect(bed.roomId).toBe(0);
     c.player.hp = 50;
     c.player.x = bed.x;
@@ -297,7 +295,8 @@ describe("furniture", () => {
     raider.player.primary = WeaponId.Sword;
     use(world, raider, 255, 0);
     expect(world.structures.has(chest.id)).toBe(false);
-    expect(raider.player.materials[Material.Wood]).toBe(200);
+    // ... and the usual share of what the chest itself cost.
+    expect(raider.player.materials[Material.Wood]).toBe(200 + Math.floor(60 * RULES.raid.refundShare));
     expect(raider.player.materials[Material.Stone]).toBe(50);
   });
 
@@ -345,15 +344,15 @@ describe("furniture", () => {
 describe("unlocking", () => {
   it("settlement pieces are never cards and unlock by age alone", () => {
     const { world, c } = setup();
-    c.player.age = 5;
+    c.player.age = 3;
     c.conn.pendingSelect = ItemId.Post;
     world.tick();
     expect(c.player.held).not.toBe(ItemId.Post);
-    c.player.age = 6;
+    c.player.age = 4;
     c.conn.pendingSelect = ItemId.Post;
     world.tick();
     expect(c.player.held).toBe(ItemId.Post);
-    expect(ITEMS.filter((d) => d.settlement).every((d) => d.age >= 6)).toBe(true);
+    expect(ITEMS.filter((d) => d.settlement).every((d) => d.age >= 4)).toBe(true);
   });
 
   it("the stone wall segment needs the stone wall", () => {

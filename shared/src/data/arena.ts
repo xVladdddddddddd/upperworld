@@ -8,10 +8,14 @@
 // hyena that charges) and the SUN URN. Cacti inside are there on purpose:
 // Cackle is stunned when its charge rams something it can't break.
 //
-// It is only built on the default map. Set ARENA_ENABLED to false to remove it
-// (ring, floor, bosses and all); delete a row in `spawns` to drop one boss.
+// The Frost Hollow is its twin at the other end of the middle road: a ring in
+// the snow, guarded by RIMEMAW and a few wolves.
+//
+// They are only built on the default map. Set ARENA_ENABLED to false to remove
+// them (ring, floor, bosses and all), delete a row of ARENAS to drop one, or a
+// row in `spawns` to drop one boss.
 
-import { DESERT_START, MAP_SIZE } from "../constants.ts";
+import { DESERT_START, MAP_SIZE, SNOW_END } from "../constants.ts";
 import { AnimalKind, type AnimalKindT } from "./animals.ts";
 import { ResourceKind, type ResourceKindId } from "./resources.ts";
 
@@ -34,8 +38,9 @@ export interface ArenaDef {
   /** Rocks around the full circle, before the entrance is cut. */
   readonly rocks: number;
   readonly rockSize: number;
-  /** Every Nth rock is ruby ore instead of stone, so the pit is worth visiting with a good pickaxe. */
-  readonly rubyEvery: number;
+  /** Every Nth rock is a gem ore instead of stone, so the arena is worth visiting with a good pickaxe. */
+  readonly oreEvery: number;
+  readonly ore: ResourceKindId;
   /** Where the way in faces (radians; -PI/2 is north, toward the river) and how many rocks it removes (odd keeps it centred). */
   readonly entranceAngle: number;
   readonly entranceRocks: number;
@@ -56,7 +61,8 @@ export const ARENA: ArenaDef = {
   // 26 rocks of this size touch each other, so the wall has no gaps.
   rocks: 26,
   rockSize: 85,
-  rubyEvery: 4,
+  oreEvery: 4,
+  ore: ResourceKind.RubyOre,
   entranceAngle: -Math.PI / 2,
   entranceRocks: 1,
   entranceGuard: 190,
@@ -73,6 +79,34 @@ export const ARENA: ArenaDef = {
   ],
 };
 
+export const FROST_HOLLOW: ArenaDef = {
+  name: "Frost Hollow",
+  x: MAP_SIZE / 2,
+  y: SNOW_END - 1200,
+  radius: 650,
+  rocks: 26,
+  rockSize: 85,
+  oreEvery: 4,
+  ore: ResourceKind.SapphireOre,
+  entranceAngle: Math.PI / 2,
+  entranceRocks: 1,
+  entranceGuard: 190,
+  inside: [
+    { kind: ResourceKind.PineTree, at: [-330, 160] },
+    { kind: ResourceKind.PineTree, at: [320, -210] },
+    { kind: ResourceKind.EmeraldOre, at: [-240, -340] },
+  ],
+  leash: 1000,
+  spawns: [
+    { kind: AnimalKind.Rimemaw, at: [0, -120], respawnSeconds: 75 },
+    { kind: AnimalKind.Wolf, at: [-220, 60], respawnSeconds: 40 },
+    { kind: AnimalKind.Wolf, at: [230, 80], respawnSeconds: 40 },
+  ],
+};
+
+/** Every arena on the default map. The Sun Pit is the one exported as ARENA. */
+export const ARENAS: readonly ArenaDef[] = [ARENA, FROST_HOLLOW];
+
 /** How far from the centre the arena's rocks reach (outer guard included), for keeping other nodes away. */
 export function arenaExtent(a: ArenaDef = ARENA): number {
   return a.radius + a.entranceGuard + a.rockSize;
@@ -87,7 +121,7 @@ export function arenaRocks(a: ArenaDef = ARENA): { kind: ResourceKindId; x: numb
     // The entrance is centred on entranceAngle: skip the rocks nearest it.
     if (Math.min(i, a.rocks - i) <= (a.entranceRocks - 1) / 2) continue;
     out.push({
-      kind: i % a.rubyEvery === a.rubyEvery - 1 ? ResourceKind.RubyOre : ResourceKind.Stone,
+      kind: i % a.oreEvery === a.oreEvery - 1 ? a.ore : ResourceKind.Stone,
       x: a.x + Math.cos(ang) * a.radius,
       y: a.y + Math.sin(ang) * a.radius,
     });

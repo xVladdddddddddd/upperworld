@@ -14,3 +14,9 @@ export const MENU_ENABLED = params.has("menu") ? params.get("menu") !== "0" : im
 
 /** How long "You died" stays on screen before the menu (or the respawn) comes back. */
 export const DEATH_SCREEN_MS = 1600;
+
+/**
+ * Your own player answers the keys at once instead of waiting for the server
+ * (predict.ts). `?predict=0` in the address turns it off, to compare.
+ */
+export const PREDICTION = params.get("predict") !== "0";

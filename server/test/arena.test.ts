@@ -74,6 +74,7 @@ describe("the ring", () => {
 
   it("lets you in through the zig-zag: round the outer rock, through the gap, round the inner rock", () => {
     const { world, c } = pit(AnimalKind.SunUrn);
+    c.player.y = ARENA.y - 1500; // where the middle road straightens out
     walk(world, c, [[0, -R - G - 200]]);
     // Straight down the middle, the outer rock is in the way.
     walk(world, c, [[0, -R + 100]], 2 * TICK_RATE);
@@ -169,6 +170,7 @@ describe("Dunehorn (moomoo's MOOSTAFA)", () => {
     const hp0 = d.hp;
     for (let i = 0; i < 5 * TICK_RATE && world.structures.has(spike); i++) {
       d.x = world.structures.get(spike)!.x - r - 40; // keep leaning on it
+      d.y = world.structures.get(spike)!.y;
       world.tick();
     }
     expect(world.structures.has(spike)).toBe(false);

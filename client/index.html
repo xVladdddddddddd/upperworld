@@ -4,84 +4,152 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Upperworld</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Hammersmith+One&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
 
     <div id="hud" class="hidden">
-      <div id="leaderboard" class="panel"><div class="panel-title">Leaderboard</div><ol id="leaderboard-list"></ol></div>
-      <canvas id="minimap" width="160" height="160"></canvas>
+      <div id="top-left">
+        <div id="top-buttons">
+          <button id="tribe-button" class="chip-button" title="Tribes (T)"></button>
+          <button id="hat-button" class="chip-button" title="Hat shop (H)"></button>
+          <button id="settings-button" class="chip-button" title="Settings (Esc)" aria-label="Settings"></button>
+          <button id="mute-button" class="chip-button" title="Sound (M)" aria-label="Sound"></button>
+        </div>
+        <section id="goal" class="panel hidden" aria-label="Goal"></section>
+      </div>
+
+      <div id="top-center">
+        <section id="upgrades" class="hidden" aria-label="Upgrades"></section>
+        <div id="banner" class="hidden" role="status"></div>
+        <div id="tribe-requests"></div>
+      </div>
+
+      <div id="top-right">
+        <section id="leaderboard" class="panel" aria-label="Leaderboard">
+          <h2 class="panel-title">Leaderboard</h2>
+          <ol id="leaderboard-list"></ol>
+          <div id="my-score"></div>
+        </section>
+        <div id="feed" aria-live="polite"></div>
+      </div>
+
+      <div id="bottom-left">
+        <div id="map-info">
+          <span id="day" class="tag"></span>
+          <span id="ping" class="tag"></span>
+        </div>
+        <canvas id="minimap" aria-label="Map"></canvas>
+      </div>
+
       <div id="bottom">
-        <div id="tooltip" class="hidden"></div>
+        <div id="hint" class="hidden"></div>
+        <div id="notice" class="hidden" role="status"></div>
+        <div id="tooltip" class="panel hidden"></div>
         <div id="toggles">
-          <div id="auto-attack" class="toggle hidden">Auto attack on (E)</div>
-          <div id="lock-aim" class="toggle hidden">Rotation locked (X)</div>
+          <span id="auto-attack" class="tag hidden"><kbd>E</kbd> Auto attack on</span>
+          <span id="lock-aim" class="tag hidden"><kbd>X</kbd> Rotation locked</span>
         </div>
         <div id="settlement-bar" class="hidden"></div>
         <div id="hotbar-row">
+          <button id="ability" class="hidden" aria-label="Ability"></button>
           <div id="hotbar"></div>
-          <div id="settlement-button" class="slot hidden" title="Settlement pieces and furniture (B)"><span class="key">B</span><span class="icon">🏠</span><span class="cost">Build</span></div>
+          <button id="settlement-button" class="slot hidden" title="Settlement pieces and furniture (B)"></button>
         </div>
-        <div id="age-bar"><div id="age-fill"></div><span id="age-text">Age 1</span></div>
+        <div id="bars">
+          <div id="health-bar" class="bar"><div id="health-fill" class="fill"></div><span id="health-text"></span></div>
+          <div id="age-bar" class="bar"><div id="rested-fill" class="fill"></div><div id="age-fill" class="fill"></div><span id="age-text">Age 1</span><span id="xp-text"></span></div>
+        </div>
       </div>
-      <div id="materials" class="panel"></div>
-      <div id="upgrades" class="hidden"></div>
-      <div id="chest" class="panel hidden"></div>
-      <div id="tribe-button" class="toggle" title="Tribes (T)">Tribes (T)</div>
-      <div id="tribe-panel" class="panel hidden"></div>
-      <div id="hat-button" class="toggle" title="Hat shop (H)">Hats (H)</div>
-      <div id="hat-panel" class="panel hidden"></div>
-      <div id="tribe-requests"></div>
-      <input id="chat-input" class="hidden" placeholder="Say something (Enter)" autocomplete="off" spellcheck="false" />
-      <div id="notice" class="hidden"></div>
+
+      <div id="bottom-right">
+        <div id="perks" aria-label="Perks"></div>
+        <section id="materials" class="panel" aria-label="Materials"></section>
+      </div>
+
+      <section id="chest" class="window hidden" aria-label="Chest"></section>
+      <section id="tribe-panel" class="window hidden" aria-label="Tribes"></section>
+      <section id="hat-panel" class="window hidden" aria-label="Hat shop"></section>
+      <input id="chat-input" class="hidden" placeholder="Say something, then Enter" aria-label="Chat" autocomplete="off" spellcheck="false" />
     </div>
 
     <div id="menu" class="hidden">
       <!-- The logo is drawn here rather than shipped as an image, in the same flat style as the game. -->
-      <svg id="logo" viewBox="-10 0 650 210" role="img" aria-label="Upperworld">
-        <g stroke="#4a4a4a" stroke-width="6" stroke-linejoin="round">
-          <circle cx="548" cy="52" r="38" fill="#f6c445" />
-          <path d="M0 206 Q110 120 250 176 Q350 128 450 166 Q540 118 626 206 Z" fill="#8bc373" />
-          <path d="M170 206 Q280 150 400 206 Z" fill="#6fa35a" />
-          <rect x="33" y="132" width="14" height="36" rx="4" fill="#896c4b" />
-          <circle cx="40" cy="120" r="26" fill="#5d9e48" />
-          <circle cx="560" cy="170" r="15" fill="#a9a9a9" />
+      <svg id="logo" viewBox="0 0 760 214" role="img" aria-label="Upperworld .io">
+        <g stroke="#4b3a2b" stroke-width="6" stroke-linejoin="round">
+          <circle cx="640" cy="52" r="36" fill="#f7cd63" />
+          <path d="M8 208 Q100 124 262 176 Q360 112 470 160 Q600 96 740 208 Z" fill="#8bc373" />
+          <path d="M210 208 Q330 150 470 208 Z" fill="#6fa35a" />
+          <path d="M58 190 l8 -52 h18 l8 52 z" fill="#c98a5c" />
+          <g id="logo-mill"><path d="M75 132 l-8 -42 h16 z M75 132 l42 -8 v16 z M75 132 l8 42 h-16 z M75 132 l-42 8 v-16 z" fill="#f3e6c4" stroke-width="5" /><circle cx="75" cy="132" r="7" fill="#f0b93a" stroke-width="5" /></g>
+          <rect x="672" y="132" width="13" height="36" rx="4" fill="#896c4b" />
+          <path d="M678 78 q16 -4 22 10 q16 4 13 20 q6 16 -11 22 q-10 13 -24 5 q-15 7 -24 -6 q-16 -6 -10 -22 q-2 -16 13 -20 q7 -13 21 -9 z" fill="#5d9e48" />
+          <path d="M556 196 l6 -20 18 -7 17 9 4 18 z" fill="#a9adb1" />
         </g>
-        <text x="320" y="128" text-anchor="middle" font-size="92" fill="#fff" stroke="#4a4a4a" stroke-width="12" paint-order="stroke" stroke-linejoin="round">UPPERWORLD</text>
-        <text x="320" y="190" text-anchor="middle" font-size="34" fill="#fff59d" stroke="#4a4a4a" stroke-width="8" paint-order="stroke" stroke-linejoin="round">.io</text>
+        <g font-size="98" text-anchor="middle" stroke-linejoin="round" paint-order="stroke">
+          <text x="374" y="139" fill="#4b3a2b" stroke="#4b3a2b" stroke-width="20">Upperworld</text>
+          <text x="374" y="130" fill="#fff8e6" stroke="#4b3a2b" stroke-width="16">Upperworld</text>
+        </g>
+        <g transform="rotate(-4 590 174)">
+          <rect x="488" y="150" width="76" height="40" rx="13" fill="#f0b93a" stroke="#4b3a2b" stroke-width="6" />
+          <text x="526" y="180" text-anchor="middle" font-size="30" fill="#4b3a2b">.io</text>
+        </g>
       </svg>
       <div id="menu-row">
-        <div id="servers" class="menu-card side">
-          <div class="menu-card-title">Servers</div>
-          <div id="server-list"></div>
+        <div class="menu-side">
+          <section id="servers" class="menu-card">
+            <h2>Servers</h2>
+            <div id="server-list" role="radiogroup" aria-label="Servers"></div>
+          </section>
+          <section id="news" class="menu-card">
+            <h2>New in 2.0</h2>
+            <ul>
+              <li><b>Perks</b> to choose from as you age</li>
+              <li><b>Abilities</b>: every class has one on <kbd>R</kbd></li>
+              <li><b>Rewards</b> for kills, raids and goals</li>
+              <li><b>Night</b>, fallen stars and a boss in the snow</li>
+            </ul>
+          </section>
         </div>
-        <div id="menu-card" class="menu-card">
-          <p id="death-text" class="hidden"></p>
-          <input id="name-input" maxlength="16" placeholder="Enter name" autocomplete="off" spellcheck="false" />
-          <div id="skins"></div>
-          <button id="play-button" disabled>Connecting…</button>
+        <section id="menu-card" class="menu-card">
+          <p id="death-text" class="hidden" role="status"></p>
+          <canvas id="skin-preview" aria-hidden="true"></canvas>
+          <input id="name-input" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="off" spellcheck="false" />
+          <div id="skins" role="radiogroup" aria-label="Skin colour"></div>
+          <button id="play-button" class="big-button" disabled>Connecting…</button>
           <div id="server-line"></div>
-        </div>
-        <div id="guide" class="menu-card side">
-          <div class="menu-card-title">How to play</div>
-          <ul>
-            <li><b>WASD</b> move, <b>mouse</b> aim</li>
-            <li><b>Click</b> or <b>space</b> hit, <b>E</b> auto attack</li>
-            <li><b>1–9</b> weapons and items, <b>Q</b> food</li>
-            <li><b>X</b> lock rotation</li>
-            <li><b>F</b> lead an animal or open your chest</li>
-            <li><b>T</b> tribes, <b>H</b> hats, <b>Enter</b> chat</li>
-            <li><b>B</b> settlement pieces (age 6)</li>
-          </ul>
+          <button id="menu-settings" class="link-button">Settings</button>
+        </section>
+        <div class="menu-side">
+          <section id="guide" class="menu-card">
+            <h2>Controls</h2>
+            <dl class="keys">
+              <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd>
+              <dt><kbd>Click</kbd></dt><dd>Hit, build or eat</dd>
+              <dt><kbd>E</kbd></dt><dd>Auto attack</dd>
+              <dt><kbd>R</kbd></dt><dd>Class ability</dd>
+              <dt><kbd>1</kbd> to <kbd>9</kbd></dt><dd>Pick an item</dd>
+              <dt><kbd>Q</kbd></dt><dd>Food</dd>
+              <dt><kbd>B</kbd></dt><dd>Settlement pieces</dd>
+              <dt><kbd>G</kbd></dt><dd>Take down your building</dd>
+              <dt><kbd>F</kbd></dt><dd>Lead an animal, open a chest</dd>
+              <dt><kbd>X</kbd></dt><dd>Lock rotation</dd>
+              <dt><kbd>T</kbd> <kbd>H</kbd></dt><dd>Tribes, hat shop</dd>
+              <dt><kbd>Enter</kbd></dt><dd>Chat</dd>
+            </dl>
+          </section>
         </div>
       </div>
       <p id="menu-footer">A remake of upperworld.io, the spiritual successor to moomoo.io</p>
     </div>
 
-    <div id="death-screen" class="hidden"><div>You died</div><small></small></div>
+    <div id="death-screen" class="hidden" role="dialog" aria-label="You died">
+      <div id="death-title">You died</div>
+      <div id="death-card"></div>
+    </div>
+
+    <div id="settings-window" class="hidden" role="dialog" aria-label="Settings"></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -22,9 +22,9 @@ export function traceCoast(ctx: CanvasRenderingContext2D, pts: readonly number[]
 
 /**
  * Beach, sea and surf over the rectangle (x, y, w, h) in world units. Call it
- * after the ground and before anything standing on it.
+ * after the ground and before anything standing on it. `now` (ms) moves the surf.
  */
-export function drawSea(ctx: CanvasRenderingContext2D, coast: readonly number[], x: number, y: number, w: number, h: number, beach = 260): void {
+export function drawSea(ctx: CanvasRenderingContext2D, coast: readonly number[], x: number, y: number, w: number, h: number, beach = 260, now = 0): void {
   if (coast.length < 6) return;
   const outside = () => {
     ctx.beginPath();
@@ -49,6 +49,11 @@ export function drawSea(ctx: CanvasRenderingContext2D, coast: readonly number[],
   traceCoast(ctx, coast);
   ctx.strokeStyle = SHALLOWS;
   ctx.lineWidth = beach / 4;
+  ctx.stroke();
+  // A wave that rolls in and thins out.
+  const wave = (now / 3600) % 1;
+  ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 * Math.sin(wave * Math.PI)})`;
+  ctx.lineWidth = beach * (0.3 - 0.22 * wave);
   ctx.stroke();
   ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
   ctx.lineWidth = beach / 18;

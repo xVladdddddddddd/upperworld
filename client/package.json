@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/fredoka": "^5.3.1",
+    "@fontsource/hammersmith-one": "^5.3.1",
     "@upperworld/shared": "*"
   },
   "devDependencies": {

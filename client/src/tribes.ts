@@ -5,13 +5,8 @@
 // Names come from other players, so they are set with textContent, never HTML.
 
 import { TribeAction, type TribeInfo } from "@upperworld/shared";
-
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-};
+import { el, iconEl, uiIcon } from "./icons.ts";
+import { windowHead, windows } from "./windows.ts";
 
 export class TribePanel {
   private readonly panel = document.getElementById("tribe-panel")!;
@@ -22,18 +17,24 @@ export class TribePanel {
   private myId: number | null = null;
   /** Typed into the "new tribe" box; kept across re-renders. */
   private draft = "";
+  /** Tribes you asked to join while this list was up, so the button can say so. */
+  private readonly asked = new Set<string>();
 
   onAction: (action: number, id: number, text: string) => void = () => {};
-  /** Called when the window opens, so other windows in the same spot can close. */
-  onOpen: () => void = () => {};
 
   constructor() {
+    this.button.innerHTML = `${uiIcon("flag")}<span>Tribes</span><kbd>T</kbd>`;
     this.button.onclick = () => this.toggle();
+    windows.register(this);
+  }
+
+  get isOpen(): boolean {
+    return this.open;
   }
 
   toggle(open = !this.open): void {
     this.open = open;
-    if (open) this.onOpen();
+    if (open) windows.closeAll(this);
     this.render();
   }
 
@@ -57,11 +58,11 @@ export class TribePanel {
       this.onAction(action, id, "");
       row.remove();
     };
-    const yes = el("button", "yes", "✓");
+    const yes = el("button", "good", "Accept");
     yes.onclick = answer(TribeAction.Accept);
-    const no = el("button", "no", "✕");
+    const no = el("button", "bad", "Decline");
     no.onclick = answer(TribeAction.Decline);
-    row.append(el("span", "", `${name} wants to join`), yes, no);
+    row.append(iconEl(uiIcon("flag")), el("span", "", `${name} wants to join your tribe`), yes, no);
     this.requestsEl.appendChild(row);
   }
 
@@ -69,59 +70,70 @@ export class TribePanel {
     this.panel.classList.toggle("hidden", !this.open);
     this.button.classList.toggle("open", this.open);
     if (!this.open) return;
-    const title = el("div", "chest-title", "Tribes");
-    const x = el("span", "chest-close", "×");
-    x.onclick = () => this.toggle(false);
-    title.appendChild(x);
-
     const mine = this.tribes.find((t) => t.members.some((m) => m.id === this.myId));
-    const body = el("div", "tribe-body");
-    if (mine) {
-      const founder = mine.ownerId === this.myId;
-      body.appendChild(el("div", "tribe-name", `[${mine.name}]`));
-      for (const m of mine.members) {
-        const row = el("div", "tribe-row");
-        row.appendChild(el("span", "", m.id === mine.ownerId ? `${m.name} ★` : m.name));
-        if (founder && m.id !== this.myId) {
-          const kick = el("button", "", "Kick");
-          kick.onclick = () => this.onAction(TribeAction.Kick, m.id, "");
-          row.appendChild(kick);
-        }
-        body.appendChild(row);
+    const hadFocus = document.activeElement instanceof HTMLInputElement && this.panel.contains(document.activeElement);
+    this.panel.replaceChildren(windowHead(mine ? mine.name : "Tribes", uiIcon("flag"), () => this.toggle(false)), mine ? this.myTribe(mine) : this.list());
+    if (hadFocus) this.panel.querySelector("input")?.focus();
+  }
+
+  private myTribe(t: TribeInfo): HTMLElement {
+    const body = el("div", "window-body");
+    const founder = t.ownerId === this.myId;
+    body.append(el("p", "window-note", "Tribemates can't hurt each other, share doors and show up in green on the map."));
+    for (const m of t.members) {
+      const row = el("div", "row" + (m.id === this.myId ? " me" : ""));
+      row.append(el("span", "grow", m.name));
+      if (m.id === t.ownerId) row.append(iconEl(uiIcon("crown")), el("small", "", "founder"));
+      if (founder && m.id !== this.myId) {
+        const kick = el("button", "bad", "Kick");
+        kick.onclick = () => this.onAction(TribeAction.Kick, m.id, "");
+        row.append(kick);
       }
-      const leave = el("button", "tribe-wide", founder ? "Disband tribe" : "Leave tribe");
-      leave.onclick = () => this.onAction(TribeAction.Leave, 0, "");
-      body.appendChild(leave);
-    } else {
-      const form = el("div", "tribe-row");
-      const input = el("input");
-      input.maxLength = 7;
-      input.placeholder = "Tribe name";
-      input.value = this.draft;
-      input.oninput = () => (this.draft = input.value);
-      const create = el("button", "", "Create");
-      const go = () => {
-        if (!input.value.trim()) return;
-        this.onAction(TribeAction.Create, 0, input.value);
-        this.draft = "";
-      };
-      create.onclick = go;
-      input.onkeydown = (e) => {
-        if (e.key === "Enter") go();
-        e.stopPropagation();
-      };
-      form.append(input, create);
-      body.appendChild(form);
-      if (this.tribes.length === 0) body.appendChild(el("div", "chest-hint", "No tribes yet. Make one!"));
-      for (const t of this.tribes) {
-        const row = el("div", "tribe-row");
-        row.appendChild(el("span", "", `[${t.name}] ${t.members.length} member${t.members.length === 1 ? "" : "s"}`));
-        const join = el("button", "", "Join");
-        join.onclick = () => this.onAction(TribeAction.Join, 0, t.name);
-        row.appendChild(join);
-        body.appendChild(row);
-      }
+      body.append(row);
     }
-    this.panel.replaceChildren(title, body);
+    const leave = el("button", "bad wide", founder ? "Disband the tribe" : "Leave the tribe");
+    leave.onclick = () => this.onAction(TribeAction.Leave, 0, "");
+    body.append(leave);
+    return body;
+  }
+
+  private list(): HTMLElement {
+    const body = el("div", "window-body");
+    const form = el("form", "row");
+    const input = el("input", "grow");
+    input.maxLength = 7;
+    input.placeholder = "Name (7 letters)";
+    input.setAttribute("aria-label", "New tribe name");
+    input.value = this.draft;
+    input.oninput = () => (this.draft = input.value);
+    input.onkeydown = (e) => {
+      if (e.key === "Escape") input.blur();
+      e.stopPropagation();
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!input.value.trim()) return;
+      this.onAction(TribeAction.Create, 0, input.value);
+      this.draft = "";
+      input.blur();
+    };
+    form.append(input, el("button", "good", "Create"));
+    body.append(el("h3", "", "Start your own"), form, el("h3", "", "Join one"));
+    if (this.tribes.length === 0) body.append(el("p", "window-note", "No tribes on this server yet."));
+    for (const t of this.tribes) {
+      const row = el("div", "row");
+      const who = t.members.find((m) => m.id === t.ownerId)?.name ?? "";
+      row.append(el("b", "", t.name), el("small", "grow", `${t.members.length} member${t.members.length === 1 ? "" : "s"}${who ? `, led by ${who}` : ""}`));
+      const join = el("button", "", this.asked.has(t.name) ? "Asked" : "Ask to join");
+      join.onclick = () => {
+        this.onAction(TribeAction.Join, 0, t.name);
+        this.asked.add(t.name);
+        join.textContent = "Asked";
+        setTimeout(() => this.asked.delete(t.name), 10000);
+      };
+      row.append(join);
+      body.append(row);
+    }
+    return body;
   }
 }
