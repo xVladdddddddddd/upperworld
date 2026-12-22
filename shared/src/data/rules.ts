@@ -54,8 +54,19 @@ export const RULES = {
   /** Only when hurtOwnBuildings is false. G removes your own building nearby and returns part of its cost. reach 0 = off. */
   demolish: { reach: 170, refundShare: 0.5 },
 
-  /** Hitting an enemy's spikes with a melee weapon returns this share of their damage. 0 = off. */
-  spikeThorns: 0.25,
+  /** Hitting an enemy's spikes with a melee weapon returns this share of their damage. 0 = off, as in moomoo; 2.0 had 0.25. */
+  spikeThorns: 0,
+
+  /**
+   * Moomoo's weight on swinging: each swing takes the weapon's `hitSlow` off your walking speed, which comes back by
+   * `recoverPerSecond`. One swing costs a step; holding the button while you chase drags you down to `min`.
+   * recoverPerSecond 1000 = off.
+   */
+  swingSlow: { recoverPerSecond: 0.9, min: 0.4 },
+  /** Walking speed with food or a building in your hands. 1 = off, 0.5 = moomoo. */
+  carrySpeedMult: 0.5,
+  /** Arrows, bolts and turret shots only damage wooden walls, doors, windows and fences; the rest just stops them. false = they damage everything. */
+  arrowsOnlyBreakWood: true,
 
   /** Spikes may touch your wall segments, turrets your posts, and traps your doors (the design doc's combinations). */
   mounts: true,
@@ -75,5 +86,6 @@ export const RULES = {
   goals: true,
   /** Class abilities on R (data/abilities.ts). Off since the owner's first 2.0 playtest; true brings back the button, the goal and the perk. */
   abilities: false,
-  perks: true,
+  /** Perk cards (data/perks.ts). Off for now at the owner's request: ages without a building or class card just pass. true brings them back. */
+  perks: false,
 };

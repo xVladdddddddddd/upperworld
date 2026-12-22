@@ -59,6 +59,8 @@ Every rule below has a switch in `shared/src/data/rules.ts` or is a table row th
 
 Newest first. One line per step, so another session can continue from here.
 
+- 2026-12-22, third request: fighting by moomoo's numbers and rules (weapons, spikes, pit traps), perks off (`RULES.perks`).
+  Tests in `server/test/moomoo.test.ts`. Bots now hit their way out of traps. Next: hear from the owner how it plays.
 - 2026-12-22, second request after the playtest: weapons, bows, food and buildings are held as in moomoo, and a melee swing
   turns the whole player a quarter round on a hit, half round on a miss (`PlayerFlag.SwingHit`; `client/src/render/player.ts`).
 - 2026-12-22, after the owner's first playtest: class abilities off (`RULES.abilities`), own buildings break when hit again

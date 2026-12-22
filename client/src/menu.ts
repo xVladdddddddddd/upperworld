@@ -13,7 +13,7 @@ import { fetchStatus, loadServers, type ServerEntry, type ServerStatus } from ".
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Lines of the menu about a rule that is switched off (data-rule in index.html) disappear. */
-const RULE_ON: Record<string, boolean> = { abilities: RULES.abilities, demolish: !RULES.hurtOwnBuildings };
+const RULE_ON: Record<string, boolean> = { abilities: RULES.abilities, demolish: !RULES.hurtOwnBuildings, perks: RULES.perks };
 for (const line of document.querySelectorAll<HTMLElement>("[data-rule]")) if (!RULE_ON[line.dataset.rule!]) line.remove();
 
 /** Play again does nothing for this long after dying, so a click meant for the fight doesn't skip the screen. */

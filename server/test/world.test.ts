@@ -95,7 +95,7 @@ describe("World", () => {
     a.player.x = b.player.x - PLAYER_RADIUS * 2 - 10;
     a.player.y = b.player.y;
     a.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
-    // 100 hp / 15 per punch = 7 punches, 5 ticks apart. Knockback pushes the
+    // 100 hp / 25 per punch = 4 punches, 6 ticks apart. Knockback pushes the
     // victim away, so keep them in reach.
     for (let i = 0; i < 60 && b.conn.player; i++) {
       b.player.x = a.player.x + PLAYER_RADIUS * 2 + 10;

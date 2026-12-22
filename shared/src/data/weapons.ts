@@ -1,8 +1,10 @@
-// Weapon table from the design doc ("Weapons", starting stats). Like moomoo,
+// The design doc's weapons with moomoo's numbers. Like moomoo,
 // a player holds a primary (melee, gathers) and, once the class tree gives
 // one, a secondary (a bow, never gathers). Balancing means editing this table.
 
+import { HELD_SECONDARY, HELD_WEAPON, ITEMS } from "./items.ts";
 import { Material, type MaterialId } from "./resources.ts";
+import { RULES } from "./rules.ts";
 
 export const WeaponId = {
   Fists: 0,
@@ -48,33 +50,42 @@ export interface WeaponDef {
   readonly damage: number;
   /** Time between swings or shots. */
   readonly reloadMs: number;
-  /** Reach beyond the player's body for melee; flight distance for projectiles. */
+  /**
+   * Reach beyond the player's body for melee; flight distance for projectiles.
+   * Moomoo counts from the player's centre, so its numbers are 35 higher.
+   */
   readonly range: number;
   /** Units of material gathered per hit; 0 means it cannot gather (bows, as in moomoo). */
   readonly gather: number;
   /** Which resource tiers it can mine (see ResourceDef.toolTier). */
   readonly toolTier: number;
-  /** Knockback applied to players it hits, in world units. */
+  /** Push given to a player it hits, in units per second; it fades within half a second. Moomoo's 0.3 per ms is 520 here. */
   readonly knockback: number;
-  /** Damage against buildings, as a multiple: axes break bases, blades don't. */
+  /** Damage multiplier against buildings. */
   readonly buildingMult: number;
-  /** Walking speed while it reloads: drawing a bow slows you down. */
-  readonly reloadMoveMult: number;
+  /** Walking speed while you hold it, as in moomoo: long blades and bows are heavy. */
+  readonly speedMult: number;
+  /** Each swing takes this much off your walking speed for a moment (RULES.swingSlow). */
+  readonly hitSlow: number;
   /** Paid per shot (bows). */
   readonly cost: readonly { readonly material: MaterialId; readonly amount: number }[];
   readonly projectile?: ProjectileDef;
 }
 
+/** Moomoo's 0.3 units per ms of push, in our units and with our ticks: about 60 units back. */
+const KNOCK = 520;
+
 const melee = (
-  name: string, damage: number, reloadMs: number, range: number, gather: number, toolTier: number, buildingMult: number, knockback = 20,
-): WeaponDef => ({ name, slot: "primary", damage, reloadMs, range, gather, toolTier, knockback, buildingMult, reloadMoveMult: 1, cost: [] });
+  name: string, damage: number, reloadMs: number, range: number, gather: number, toolTier: number, buildingMult: number, speedMult: number,
+  extra: { knockback?: number; hitSlow?: number } = {},
+): WeaponDef => ({ name, slot: "primary", damage, reloadMs, range, gather, toolTier, knockback: KNOCK, buildingMult, speedMult, hitSlow: 0.3, cost: [], ...extra });
 
 const W = Material.Wood, I = Material.Iron;
 const bow = (
   name: string, damage: number, reloadMs: number, range: number,
-  wood: number, iron: number, projectile: ProjectileDef,
+  wood: number, iron: number, speedMult: number, projectile: ProjectileDef,
 ): WeaponDef => ({
-  name, slot: "secondary", damage, reloadMs, range, gather: 0, toolTier: 0, knockback: 0, buildingMult: 0.6, reloadMoveMult: 0.8,
+  name, slot: "secondary", damage, reloadMs, range, gather: 0, toolTier: 0, knockback: 0, buildingMult: 1, speedMult, hitSlow: 0,
   cost: iron > 0 ? [{ material: W, amount: wood }, { material: I, amount: iron }] : [{ material: W, amount: wood }],
   projectile,
 });
@@ -82,22 +93,40 @@ const bow = (
 const arrow: ProjectileDef = { kind: ProjectileKind.Arrow, speed: 1600, count: 1, spread: 0 };
 const bolt: ProjectileDef = { kind: ProjectileKind.Bolt, speed: 2500, count: 1, spread: 0 };
 
+/**
+ * Damage, reload, reach and walking speed follow moomoo's weapon with the same
+ * job (named on the right). Everybody has 100 health and food heals 20 or 40 at
+ * once, so what counts is how many hits it takes: three from any blade, two
+ * with the Bull Helmet. Swords and katanas win by reach, axes by breaking
+ * buildings, the large sword by hitting first and pushing away.
+ */
 export const WEAPONS: readonly WeaponDef[] = [
-  //    name           dmg  ms   reach gather tier  vs buildings
-  melee("Fists", 15, 250, 55, 1, 1, 0.5, 15),
-  melee("Sword", 35, 300, 80, 2, 2, 0.7),
-  melee("Large sword", 41, 300, 92, 2, 3, 0.7, 26),
-  melee("Basic axe", 47, 400, 82, 3, 3, 1.3),
-  melee("Double axe", 54, 400, 88, 4, 4, 1.7, 26),
-  melee("Short katana", 34, 280, 85, 2, 3, 0.6),
-  melee("Katana", 39, 280, 95, 2, 4, 0.6),
-  bow("Normal bow", 22, 600, 800, 4, 0, arrow),
-  bow("Large bow", 38, 600, 1000, 5, 0, { ...arrow, speed: 1800 }),
-  bow("Crossbow", 60, 1000, 1000, 5, 1, bolt),
-  // Three bolts for the price of one, in a 12 degree fan.
-  bow("Triple crossbow", 32, 1100, 1000, 5, 1, { ...bolt, count: 3, spread: (6 * Math.PI) / 180 }),
-  bow("Poisonous bow", 19, 450, 800, 4, 1, { kind: ProjectileKind.PoisonArrow, speed: 1600, count: 1, spread: 0, poisonDps: 4, poisonSeconds: 4 }),
+  //    name           dmg  ms   reach gather tier  buildings walk
+  melee("Fists", 25, 300, 40, 1, 1, 1, 1), // tool hammer
+  melee("Sword", 35, 300, 75, 2, 2, 1, 0.85), // short sword
+  melee("Large sword", 45, 650, 95, 2, 3, 1, 0.82, { knockback: 700 }), // polearm
+  melee("Basic axe", 48, 400, 65, 3, 3, 1.6, 1), // hand axe, with some of the great hammer's work
+  melee("Double axe", 49, 400, 65, 4, 4, 2, 1), // great axe, the same
+  melee("Short katana", 35, 300, 77, 2, 3, 1, 0.85),
+  melee("Katana", 40, 300, 80, 2, 4, 1, 0.8), // katana
+  bow("Normal bow", 25, 600, 1000, 4, 0, 0.75, arrow), // hunting bow
+  bow("Large bow", 32, 700, 1200, 5, 0, 0.7, { ...arrow, speed: 2000 }), // crossbow
+  bow("Crossbow", 50, 1000, 1200, 5, 1, 0.6, bolt), // musket
+  // Three bolts for the price of one, in a 12 degree fan. Our own; moomoo has a repeater here.
+  bow("Triple crossbow", 25, 1100, 1000, 5, 1, 0.6, { ...bolt, count: 3, spread: (6 * Math.PI) / 180 }),
+  bow("Poisonous bow", 20, 450, 1000, 4, 1, 0.75, { kind: ProjectileKind.PoisonArrow, speed: 1600, count: 1, spread: 0, poisonDps: 5, poisonSeconds: 4 }),
 ];
+
+/** Moomoo is generous when you swing at a player: they count as this many times their size. */
+export const PLAYER_HIT_SCALE = 1.8;
+
+/** Walking speed for what is in your hands: a weapon's own, or RULES.carrySpeedMult for food and buildings. */
+export function heldSpeed(held: number, primary: number, secondary: number): number {
+  if (held === HELD_WEAPON) return WEAPONS[primary]?.speedMult ?? 1;
+  if (held === HELD_SECONDARY) return WEAPONS[secondary]?.speedMult ?? 1;
+  // Wall segments stay in your hand while you join a whole row of posts.
+  return ITEMS[held]?.segment === undefined ? RULES.carrySpeedMult : 1;
+}
 
 /** Melee hits land inside this cone in front of the player (moomoo's gather angle). */
 export const MELEE_ARC = Math.PI / 1.3;

@@ -242,6 +242,18 @@ describe("prediction", () => {
     });
   });
 
+  it("knows that your own swings slow you, and a heavy blade", () => {
+    const s = setup(50);
+    s.put(...clearSpot(s.world, 480));
+    s.p.primary = WeaponId.Sword;
+    s.p.statsDirty = true;
+    s.rest();
+    const r = s.play(1600, () => ({ move: Move.Right, aim: Math.PI, buttons: Button.Attack }), 400);
+    expect(r.maxError).toBeLessThan(4);
+    s.play(600, () => ({ move: 0, aim: 0, buttons: 0 }));
+    expect(Math.abs(s.pred.x - s.p.x)).toBeLessThan(3);
+  });
+
   it("knows what slows you: a hat, a bow, a knock ends in the right place", () => {
     const s = setup(50);
     const [x, y] = clearSpot(s.world);

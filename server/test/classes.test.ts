@@ -65,9 +65,7 @@ describe("class tree", () => {
     expect(c.player.primary).toBe(WeaponId.Fists);
 
     atAge(c, 6);
-    expect(upgradeOptions(c.player)[0]).toBe(card("Sword"));
-    // Or stay with what you have and take a perk.
-    expect(upgradeOptions(c.player).slice(1).every(isPerkCard)).toBe(true);
+    expect(upgradeOptions(c.player)).toEqual([card("Sword")]);
     chooseUpgrade(c.player, card("Sword"));
     expect(c.player.primary).toBe(WeaponId.Sword);
 
@@ -183,7 +181,7 @@ describe("bows and projectiles", () => {
     run(world, 10);
     expect(target.player.hp).toBe(100 - WEAPONS[WeaponId.PoisonousBow].damage);
     run(world, 4 * 20);
-    expect(target.player.hp).toBe(100 - WEAPONS[WeaponId.PoisonousBow].damage - 4 * 4);
+    expect(target.player.hp).toBe(100 - WEAPONS[WeaponId.PoisonousBow].damage - 5 * 4);
   });
 
   it("is stopped by an enemy wall, which takes the damage", () => {
@@ -193,7 +191,17 @@ describe("bows and projectiles", () => {
     shootOnce(world, shooter);
     run(world, 10);
     expect(target.player.hp).toBe(100);
-    expect([...world.structures.values()][0].hp).toBe(380 - 22 * 0.6);
+    expect([...world.structures.values()][0].hp).toBe(380 - WEAPONS[WeaponId.NormalBow].damage);
+  });
+
+  it("bounces off a stone wall: arrows only break wood", () => {
+    const { world, shooter, target } = duel();
+    build(world, target, ItemId.StoneWall, Math.PI);
+    shooter.player.secondary = WeaponId.NormalBow;
+    shootOnce(world, shooter);
+    run(world, 10);
+    expect(target.player.hp).toBe(100);
+    expect([...world.structures.values()][0].hp).toBe(900);
   });
 
   it("is stopped by your own wall too, without hurting it (moomoo)", () => {
@@ -217,7 +225,7 @@ describe("bows and projectiles", () => {
     shooter.player.secondary = WeaponId.NormalBow;
     shootOnce(world, shooter);
     run(world, 12);
-    expect(target.player.hp).toBe(78);
+    expect(target.player.hp).toBe(100 - WEAPONS[WeaponId.NormalBow].damage);
   });
 });
 

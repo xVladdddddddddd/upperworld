@@ -8,7 +8,7 @@
 // small NpcWorld interface, so maps without NPCs never load it.
 
 import {
-  Button, HELD_SECONDARY, HELD_WEAPON, Material, NO_WEAPON, PLAYER_RADIUS, TICK_RATE, WEAPONS, WeaponId,
+  Button, HELD_SECONDARY, HELD_WEAPON, Material, NO_WEAPON, PLAYER_HIT_SCALE, PLAYER_RADIUS, TICK_RATE, WEAPONS, WeaponId,
   randomPointIn, type NpcDef, type Point, type Step,
 } from "@upperworld/shared";
 import { Connection } from "./connection.ts";
@@ -180,7 +180,7 @@ export class Npcs {
     const bow = p.secondary !== NO_WEAPON;
     const useBow = bow && (n.def.kit?.useBow || d > 300 || p.primary === WeaponId.Fists);
     n.conn.pendingSelect = useBow ? HELD_SECONDARY : HELD_WEAPON;
-    const reach = useBow ? WEAPONS[p.secondary].range * 0.8 : PLAYER_RADIUS * 2 + WEAPONS[p.primary].range;
+    const reach = useBow ? WEAPONS[p.secondary].range * 0.8 : PLAYER_RADIUS * (1 + PLAYER_HIT_SCALE) + WEAPONS[p.primary].range;
 
     // Melee: close in, then circle the target in and out like a moomoo player.
     // Bow: hold a comfortable distance and strafe.

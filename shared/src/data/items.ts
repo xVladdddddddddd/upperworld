@@ -121,6 +121,8 @@ export interface ItemDef {
   readonly colliderScale?: number;
   /** Building health; 0 = cannot be broken (mine, sapling), as in moomoo. */
   readonly hp?: number;
+  /** Arrows damage it (RULES.arrowsOnlyBreakWood). */
+  readonly wooden?: boolean;
   /** Contact damage to enemies (spikes). */
   readonly damage?: number;
   /** Poison on contact: damage per second, for this many seconds. */
@@ -196,14 +198,14 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Cookie", description: "Restores 40 health", group: ItemGroup.Food, age: 2, pre: ItemId.Apple, cost: c([F, 15]), heal: 40 },
   { name: "Cheese", description: "Restores 30 health, then 10 per second for 5 seconds", group: ItemGroup.Food, age: 7, pre: ItemId.Cookie, cost: c([F, 25]), heal: 30, regen: 10, regenSeconds: 5 },
 
-  { name: "Wood wall", description: "Blocks enemies", group: ItemGroup.Wall, age: 1, cost: c([W, 10]), scale: 50, colliderScale: 1, hp: 380, node: true },
+  { name: "Wood wall", description: "Blocks enemies", group: ItemGroup.Wall, age: 1, cost: c([W, 10]), scale: 50, colliderScale: 1, hp: 380, node: true, wooden: true },
   { name: "Stone wall", description: "Replaces your wood wall: more than twice the health", group: ItemGroup.Wall, age: 2, pre: ItemId.WoodWall, cost: c([S, 25]), scale: 50, colliderScale: 1, hp: 900, node: true },
   { name: "Castle wall", description: "Replaces your stone wall: the strongest", group: ItemGroup.Wall, age: 7, pre: ItemId.StoneWall, cost: c([S, 35]), scale: 52, colliderScale: 1, hp: 1500, node: true },
 
-  { name: "Spikes", description: "15 damage to enemies that touch it", group: ItemGroup.Spike, age: 1, cost: c([W, 20], [S, 5]), scale: 49, colliderScale: 1, hp: 400, damage: 15, mounts: "wall" },
-  { name: "Greater spikes", description: "Replaces your spikes: 25 damage", group: ItemGroup.Spike, age: 5, pre: ItemId.Spikes, cost: c([W, 30], [S, 10]), scale: 52, colliderScale: 1, hp: 500, damage: 25, mounts: "wall" },
-  { name: "Poison spikes", description: "Replaces your spikes: 20 damage, then poison", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 35], [S, 15]), scale: 52, colliderScale: 1, hp: 600, damage: 20, poisonDps: 5, poisonSeconds: 5, mounts: "wall" },
-  { name: "Spinning spikes", description: "Replaces your spikes: 32 damage", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 30], [S, 20]), scale: 52, colliderScale: 1, hp: 500, damage: 32, spin: 1.5, mounts: "wall" },
+  { name: "Spikes", description: "20 damage to enemies that touch it, and throws them back", group: ItemGroup.Spike, age: 1, cost: c([W, 20], [S, 5]), scale: 49, colliderScale: 1, hp: 400, damage: 20, mounts: "wall" },
+  { name: "Greater spikes", description: "Replaces your spikes: 35 damage", group: ItemGroup.Spike, age: 5, pre: ItemId.Spikes, cost: c([W, 30], [S, 10]), scale: 52, colliderScale: 1, hp: 500, damage: 35, mounts: "wall" },
+  { name: "Poison spikes", description: "Replaces your spikes: 30 damage, then poison", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 35], [S, 15]), scale: 52, colliderScale: 1, hp: 600, damage: 30, poisonDps: 5, poisonSeconds: 5, mounts: "wall" },
+  { name: "Spinning spikes", description: "Replaces your spikes: 45 damage", group: ItemGroup.Spike, age: 9, pre: ItemId.GreaterSpikes, cost: c([W, 30], [S, 20]), scale: 52, colliderScale: 1, hp: 500, damage: 45, spin: 1.5, mounts: "wall" },
 
   { name: "Windmill", description: "Earns 1 gold per second", group: ItemGroup.Mill, age: 1, cost: c([W, 50], [S, 10]), scale: 45, colliderScale: 1, hp: 400, pps: 1, spin: 1.6 },
   { name: "Faster windmill", description: "Replaces your windmill: 1.5 gold per second", group: ItemGroup.Mill, age: 5, pre: ItemId.Windmill, cost: c([W, 60], [S, 20]), scale: 47, colliderScale: 1, hp: 500, pps: 1.5, spin: 2.5 },
@@ -212,7 +214,7 @@ export const ITEMS: readonly ItemDef[] = [
   { name: "Mine", description: "Gives stone when hit", group: ItemGroup.Mine, age: 5, cost: c([W, 20], [S, 100]), scale: 60, colliderScale: 1, hp: 0, gathers: S },
   { name: "Sapling", description: "Gives wood when hit", group: ItemGroup.Sapling, age: 5, cost: c([W, 150]), scale: 70, colliderScale: 0.5, hp: 0, gathers: W },
 
-  { name: "Pit trap", description: "Traps enemies in place; hidden from them", group: ItemGroup.Trap, age: 4, cost: c([W, 30], [S, 30]), scale: 50, colliderScale: 0, hp: 500, trap: true, mounts: "door" },
+  { name: "Pit trap", description: "Holds enemies until it breaks; only your tribe sees it", group: ItemGroup.Trap, age: 4, cost: c([W, 30], [S, 30]), scale: 50, colliderScale: 0, hp: 500, trap: true, mounts: "door" },
   { name: "Boost pad", description: "Launches you forward", group: ItemGroup.Booster, age: 4, cost: c([W, 5], [S, 20]), scale: 45, colliderScale: 0, hp: 150, boost: 1500 },
 
   { name: "Healing pad", description: "Heals 15 health per second while you stand on it", group: ItemGroup.HealPad, age: 7, cost: c([W, 30], [F, 10]), scale: 45, colliderScale: 0, hp: 400, healPerSecond: 15 },
@@ -229,10 +231,10 @@ export const ITEMS: readonly ItemDef[] = [
   // Settlement add-on, from the design doc's "Pieces" and "Furniture" tables.
   // Segments: `scale` is half the thickness of the beam between two nodes.
   { name: "Post", description: "A corner. Place two or more, then join them with walls", group: ItemGroup.Post, age: 4, settlement: true, cost: c([W, 10]), scale: 22, colliderScale: 1, hp: 400, node: true },
-  { name: "Wood wall segment", description: "Click two posts to join them", group: ItemGroup.Segment, age: 4, settlement: true, cost: c([W, 25]), scale: 11, colliderScale: 1, hp: 500, segment: SegmentKind.Wall },
-  { name: "Door", description: "Opens for you and your tribe only", group: ItemGroup.Segment, age: 4, settlement: true, cost: c([W, 30]), scale: 11, colliderScale: 1, hp: 400, segment: SegmentKind.Door },
-  { name: "Fence", description: "Low: arrows fly over it. Fence loops are pens", group: ItemGroup.Segment, age: 4, settlement: true, cost: c([W, 15]), scale: 7, colliderScale: 1, hp: 250, segment: SegmentKind.Fence },
-  { name: "Window", description: "Your arrows pass out; enemy arrows don't come in", group: ItemGroup.Segment, age: 6, settlement: true, cost: c([W, 20], [S, 10]), scale: 11, colliderScale: 1, hp: 400, segment: SegmentKind.Window },
+  { name: "Wood wall segment", description: "Click two posts to join them", group: ItemGroup.Segment, age: 4, settlement: true, cost: c([W, 25]), scale: 11, colliderScale: 1, hp: 500, segment: SegmentKind.Wall, wooden: true },
+  { name: "Door", description: "Opens for you and your tribe only", group: ItemGroup.Segment, age: 4, settlement: true, cost: c([W, 30]), scale: 11, colliderScale: 1, hp: 400, segment: SegmentKind.Door, wooden: true },
+  { name: "Fence", description: "Low: arrows fly over it. Fence loops are pens", group: ItemGroup.Segment, age: 4, settlement: true, cost: c([W, 15]), scale: 7, colliderScale: 1, hp: 250, segment: SegmentKind.Fence, wooden: true },
+  { name: "Window", description: "Your arrows pass out; enemy arrows don't come in", group: ItemGroup.Segment, age: 6, settlement: true, cost: c([W, 20], [S, 10]), scale: 11, colliderScale: 1, hp: 400, segment: SegmentKind.Window, wooden: true },
   { name: "Stone wall segment", description: "Sturdier; needs the stone wall", group: ItemGroup.Segment, age: 7, settlement: true, needs: [ItemId.StoneWall, ItemId.CastleWall], cost: c([S, 35]), scale: 13, colliderScale: 1, hp: 900, segment: SegmentKind.Wall },
   { name: "Iron wall segment", description: "The strongest; build it near your workbench", group: ItemGroup.Segment, age: 10, settlement: true, needsWorkbench: true, cost: c([S, 30], [I, 10]), scale: 14, colliderScale: 1, hp: 1500, segment: SegmentKind.Wall },
   { name: "Bed", description: "Heals 10 health per second while you lie on it", group: ItemGroup.Bed, age: 4, settlement: true, furniture: true, cost: c([W, 50], [F, 20]), scale: 34, colliderScale: 0, hp: 300, healPerSecond: 10 },

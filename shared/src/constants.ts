@@ -24,8 +24,8 @@ export const VIEW_HEIGHT = 1080;
 
 export const PLAYER_RADIUS = 35;
 export const PLAYER_MAX_HP = 100;
-/** Top walking speed in units per second. */
-export const PLAYER_SPEED = 300;
+/** Top walking speed in units per second, with fists or an axe in hand; moomoo's works out to 328. Weapons slow you (heldSpeed()). */
+export const PLAYER_SPEED = 320;
 /** Fraction of the gap to the target velocity closed each tick (0..1). Lower feels more slippery. */
 export const PLAYER_ACCEL = 0.3;
 export const SNOW_SPEED_MULT = 0.75;

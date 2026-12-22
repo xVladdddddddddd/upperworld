@@ -230,8 +230,8 @@ describe("blockers and mines", () => {
     build(world, c, ItemId.Mine);
     const stone = c.player.materials[Material.Stone];
     c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
-    for (let i = 0; i < 200; i++) world.tick();
-    expect(c.player.materials[Material.Stone]).toBe(stone + 40);
+    for (let i = 0; i < 200; i++) world.tick(); // 10 s at one swing per 6 ticks
+    expect(c.player.materials[Material.Stone]).toBe(stone + Math.ceil(200 / 6));
     expect(world.structures.size).toBe(1);
   });
 });

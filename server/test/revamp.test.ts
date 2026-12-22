@@ -43,7 +43,9 @@ const notices = (c: TestClient) => c.received.flatMap((m) => (m.type === ServerM
 const feed = (c: TestClient) => c.received.flatMap((m) => (m.type === ServerMsg.Feed ? [m.text] : []));
 const effects = (c: TestClient) => c.received.flatMap((m) => (m.type === ServerMsg.Effect ? [m.kind] : []));
 
-describe("perks", () => {
+describe("perks, when switched on", () => {
+  withRule("perks", true);
+
   it("offer three different cards, the same ones every time you ask", () => {
     const a = perkOffers([], 12, 77, false);
     expect(new Set(a).size).toBe(3);
@@ -177,6 +179,7 @@ describe("staying alive", () => {
     press(world, foe, Button.Attack, Math.PI);
     expect(foe.player.protectedUntil).toBeLessThanOrEqual(world.tickNo);
     run(world, 10);
+    c.player.x = foe.player.x - 2 * PLAYER_RADIUS - 5; // the punch pushed them back
     press(world, c, Button.Attack);
     expect(foe.player.hp).toBeLessThan(100);
   });
