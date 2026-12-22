@@ -1,6 +1,6 @@
 // Weapons, class looks and projectiles, drawn in code in moomoo's flat style.
 // A weapon is drawn with its grip at (0, 0) pointing along +x; the player
-// renderer puts the grip in a hand and rotates it for the swing.
+// renderer puts the grip in the right hand and turns the whole player to swing.
 
 import { ClassId, ProjectileKind, SKINS, WEAPONS, WeaponId } from "@upperworld/shared";
 import { GOLD, IRON, IRON_LIGHT, OUTLINE, WOOD, WOOD_DARK, WOOD_LIGHT } from "./colors.ts";
@@ -114,41 +114,45 @@ const BOW_HALF: Partial<Record<number, number>> = { [WeaponId.NormalBow]: 38, [W
  * One weapon, grip at the origin. `pull` (0 to 1) draws a bow's string back.
  * `skin` (WeaponSkin) recolours blades and bows with the ore you earned it from.
  * Melee weapons are about as long as their reach, so what you see is what hits.
+ * `held` gives them the long handle that both hands of a player grip; icons do
+ * without it, since it would only make the blade smaller.
  */
-export function drawWeapon(ctx: Ctx, weapon: number, pull = 0, skin = 0): void {
+export function drawWeapon(ctx: Ctx, weapon: number, pull = 0, skin = 0, held = false): void {
+  // How far the handle reaches back past the left hand, and forward out of the right one.
+  const b = held ? HANDLE_BACK : 0, f = held ? HANDLE_FRONT : 0;
   const sk = SKINS[skin] ?? SKINS[0];
   steel = sk.color;
   edge = sk.edge;
   switch (weapon) {
     case WeaponId.Sword:
-      grip(ctx, -15, 6, 8, WOOD, WOOD_DARK, IRON_LIGHT);
-      box(ctx, 4, -15, 8, 30, 4, IRON_LIGHT, 4);
-      return blade(ctx, 12, 94, 14);
+      grip(ctx, -15 - b, 6 + f, 8, WOOD, WOOD_DARK, IRON_LIGHT);
+      box(ctx, 4 + f, -18, 9, 36, 4, IRON_LIGHT, 4);
+      return blade(ctx, 12 + f, 94 + f, 18);
     case WeaponId.LargeSword:
-      grip(ctx, -20, 6, 9, "#3b5a7a", "#294055", GOLD);
-      blade(ctx, 12, 112, 20);
-      box(ctx, 3, -20, 10, 40, 5, GOLD, 4);
-      return circle(ctx, 8, 0, 4.5, skin ? edge : "#5bc3d4", 2.5);
+      grip(ctx, -20 - b, 6 + f, 9, "#3b5a7a", "#294055", GOLD);
+      blade(ctx, 12 + f, 112 + f, 23);
+      box(ctx, 3 + f, -22, 10, 44, 5, GOLD, 4);
+      return circle(ctx, 8 + f, 0, 4.5, skin ? edge : "#5bc3d4", 2.5);
     case WeaponId.BasicAxe:
-      box(ctx, -18, -4.5, 98, 9, 4, WOOD_LIGHT, 4);
-      line(ctx, [-12, 0, 0, 0], 4, "#8d5d3a");
-      axeHead(ctx, 66, -1, 27);
-      return box(ctx, 58, -7, 16, 14, 3, IRON, 4);
+      box(ctx, -18 - b, -4.5, 98 + b + f, 9, 4, WOOD_LIGHT, 4);
+      line(ctx, [-12 - b, 0, 0, 0], 4, "#8d5d3a");
+      axeHead(ctx, 66 + f, -1, 27);
+      return box(ctx, 58 + f, -7, 16, 14, 3, IRON, 4);
     case WeaponId.DoubleAxe:
-      box(ctx, -20, -4.5, 108, 9, 4, WOOD, 4);
-      line(ctx, [-14, 0, 2, 0], 4, WOOD_DARK);
-      axeHead(ctx, 70, -1, 29);
-      axeHead(ctx, 70, 1, 29);
-      box(ctx, 60, -8, 20, 16, 4, IRON, 4);
-      return circle(ctx, 70, 0, 3.5, GOLD, 2);
+      box(ctx, -20 - b, -4.5, 108 + b + f, 9, 4, WOOD, 4);
+      line(ctx, [-14 - b, 0, 2, 0], 4, WOOD_DARK);
+      axeHead(ctx, 70 + f, -1, 29);
+      axeHead(ctx, 70 + f, 1, 29);
+      box(ctx, 60 + f, -8, 20, 16, 4, IRON, 4);
+      return circle(ctx, 70 + f, 0, 3.5, GOLD, 2);
     case WeaponId.ShortKatana:
-      grip(ctx, -20, 8, 8, BLACK, "#d9d2bf", BLACK);
-      curvedBlade(ctx, 12, 100, 10);
-      return ellipse(ctx, 9, 0, 4, 11, GOLD, 3.5);
+      grip(ctx, -20 - b, 8 + f, 8, BLACK, "#d9d2bf", BLACK);
+      curvedBlade(ctx, 12 + f, 100 + f, 10);
+      return ellipse(ctx, 9 + f, 0, 4, 11, GOLD, 3.5);
     case WeaponId.Katana:
-      grip(ctx, -25, 8, 8, "#8f2f33", "#f1e6cf", GOLD);
-      curvedBlade(ctx, 12, 116, 11);
-      return ellipse(ctx, 9, 0, 4.5, 12.5, GOLD, 3.5);
+      grip(ctx, -25 - b, 8 + f, 8, "#8f2f33", "#f1e6cf", GOLD);
+      curvedBlade(ctx, 12 + f, 116 + f, 11);
+      return ellipse(ctx, 9 + f, 0, 4.5, 12.5, GOLD, 3.5);
     case WeaponId.NormalBow:
     case WeaponId.LargeBow:
     case WeaponId.PoisonousBow: {
@@ -165,16 +169,26 @@ export function drawWeapon(ctx: Ctx, weapon: number, pull = 0, skin = 0): void {
   }
 }
 
-/** A melee weapon as a cached picture, grip at the centre, WEAPON_HALF units each way. */
-export const WEAPON_HALF = 124;
+/** Extra handle of a weapon in a player's hands: back to the left hand, and forward so the guard clears the right one. */
+const HANDLE_BACK = 50, HANDLE_FRONT = 16;
+
+/** A melee weapon as a player holds it, as a cached picture: right hand at the centre, WEAPON_HALF units each way. */
+export const WEAPON_HALF = 140;
 export function weaponSprite(weapon: number, skin: number): HTMLCanvasElement {
-  return cachedSprite(`w${weapon}:${skin}`, WEAPON_HALF, (ctx) => drawWeapon(ctx, weapon, 0, skin));
+  return cachedSprite(`w${weapon}:${skin}`, WEAPON_HALF, (ctx) => {
+    // A swing turns left, so a katana is held edge first: bent back, away from where it goes.
+    if (weapon === WeaponId.ShortKatana || weapon === WeaponId.Katana) ctx.scale(1, -1);
+    drawWeapon(ctx, weapon, 0, skin, true);
+  });
 }
 
-/** How far a melee weapon's tip is from its grip, for the swing trail. */
+/** How far a melee weapon's tip is from its grip, without the extra handle: for icons and the swing trail. */
 export const WEAPON_LENGTH: Partial<Record<number, number>> = {
   [WeaponId.Sword]: 94, [WeaponId.LargeSword]: 112, [WeaponId.BasicAxe]: 88, [WeaponId.DoubleAxe]: 96, [WeaponId.ShortKatana]: 100, [WeaponId.Katana]: 116,
 };
+
+/** How far the tip is from the right hand of the player holding it. */
+export const heldLength = (weapon: number): number => (WEAPON_LENGTH[weapon] ?? 90) + HANDLE_FRONT;
 
 export const isBow = (weapon: number): boolean => WEAPONS[weapon]?.slot === "secondary";
 

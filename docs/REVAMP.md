@@ -59,6 +59,8 @@ Every rule below has a switch in `shared/src/data/rules.ts` or is a table row th
 
 Newest first. One line per step, so another session can continue from here.
 
+- 2026-12-22, second request after the playtest: weapons, bows, food and buildings are held as in moomoo, and a melee swing
+  turns the whole player a quarter round on a hit, half round on a miss (`PlayerFlag.SwingHit`; `client/src/render/player.ts`).
 - 2026-12-22, after the owner's first playtest: class abilities off (`RULES.abilities`), own buildings break when hit again
   (`RULES.hurtOwnBuildings`), fixed the picture shaking against trees (`client/src/predict.ts`) and the leaves flickering.
 - 2026-12-22: graphics, interface, sound, bots, balance and prediction done; docs/DESIGN.md written. 226 tests.

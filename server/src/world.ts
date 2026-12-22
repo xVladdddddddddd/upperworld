@@ -2011,6 +2011,7 @@ export class World {
       const toTarget = Math.atan2(dy, dx);
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
 
+      p.flags |= PlayerFlag.SwingHit;
       let blocked = false;
       if (s instanceof Resource) {
         const def = RESOURCES[s.kind];
@@ -2052,6 +2053,7 @@ export class World {
       if (d - PLAYER_RADIUS > reach) continue;
       const toTarget = Math.atan2(dy, dx);
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
+      p.flags |= PlayerFlag.SwingHit;
       if (this.tickNo >= q.protectedUntil) {
         q.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
         q.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
@@ -2078,6 +2080,7 @@ export class World {
       if (Math.sqrt(dx * dx + dy * dy) - ANIMALS[a.kind].radius > reach) continue;
       const toTarget = Math.atan2(dy, dx);
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
+      p.flags |= PlayerFlag.SwingHit;
       a.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
       a.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
       this.damageAnimal(a, dmg * (hat.meleeDamageMult ?? 1) * p.mods.beast * ambush, p, p.x, p.y);
