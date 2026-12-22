@@ -228,6 +228,8 @@ export class Player {
   ambush = 1;
   /** Slowed (ground slam, ice ring) to slowMult of the speed until this tick. */
   slowUntil = 0;
+  /** 1 = full walking speed; each swing takes some off, and it comes back (RULES.swingSlow). */
+  pace = 1;
   slowMult = 1;
   /** Ticks spent standing still without attacking (Bush and Assassin Gear). */
   stillTicks = 0;

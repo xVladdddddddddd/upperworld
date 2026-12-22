@@ -7,7 +7,7 @@ import {
   ABILITIES, ARENAS, EffectKind, FeedKind, GOALS, HIDE_AFTER_MS, MapFeature, MarkKind, NIGHT_AGGRO_MULT, NIGHT_XP_MULT, PLACE_PROBLEM_TEXT, RULES, STAR,
   canMount, darkness, encodeAbility, encodeEffect, encodeFeed, encodeGoal, encodeMark, stayOnLand, terrain, walkTick, COLLISION_PASSES, DASH_DEPTH, PAD_COOLDOWN_TICKS, xpForAge, type GoalKind,
   ANIMALS, ARENA_ENABLED, Behavior, BossAction, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
-  ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, NO_STATIC,
+  ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, NO_STATIC, PLAYER_HIT_SCALE, heldSpeed,
   PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES,
   SKIN_COLORS, TICK_RATE, VIEW_HEIGHT, VIEW_WIDTH, WEAPONS,
   angleDiff, biomeAt, clamp, encodeDamageText, encodeDied, encodeLeaderboard, encodeNotice,
@@ -55,7 +55,10 @@ const MAX_STATIC_ID = 65535;
 /** After a spike or cactus hit, this many ticks pass before the next one can land. */
 const STING_COOLDOWN_TICKS = 5;
 /** Spikes shove you away this fast (units per second), as in moomoo. */
-const SPIKE_KNOCKBACK = 450;
+const SPIKE_KNOCKBACK = 2600;
+const ANIMAL_SPIKE_KNOCKBACK = 450;
+/** Animals are heavier than players: they get this share of a weapon's push. */
+const ANIMAL_KNOCK_SHARE = 0.4;
 /** A furnace nearby makes food heal this much more. */
 const FURNACE_FOOD_MULT = 1.2;
 /** Turret shots fly at moomoo's 1.5 units per ms. */
@@ -643,8 +646,8 @@ export class World {
         }
         if (s instanceof Structure && s.def.damage && !this.ledBy(a, s.ownerId) && this.tickNo - a.lastStingTick >= STING_COOLDOWN_TICKS) {
           a.lastStingTick = this.tickNo;
-          a.vx += (dx / d) * SPIKE_KNOCKBACK;
-          a.vy += (dy / d) * SPIKE_KNOCKBACK;
+          a.vx += (dx / d) * ANIMAL_SPIKE_KNOCKBACK;
+          a.vy += (dy / d) * ANIMAL_SPIKE_KNOCKBACK;
           const owner = this.players.get(s.ownerId) ?? null;
           this.damageAnimal(a, s.def.damage * (owner?.mods.defense ?? 1), owner, s.x, s.y);
         }
@@ -1211,8 +1214,8 @@ export class World {
       let speed = PLAYER_SPEED * CLASSES[p.cls].speedMult * (hat.speedMult ?? 1) * p.mods.speed;
       if (this.tickNo < p.slowUntil) speed *= p.slowMult;
       if (this.tickNo < p.smokeUntil) speed *= abilityOf(p).smoke?.speedMult ?? 1;
-      // Drawing a bow slows you down.
-      if (p.held === HELD_SECONDARY && p.reloadSecondary > 0) speed *= WEAPONS[p.secondary].reloadMoveMult;
+      p.pace = Math.min(1, p.pace + RULES.swingSlow.recoverPerSecond * DT);
+      speed *= heldSpeed(p.held, p.primary, p.secondary) * p.pace;
       const f = this.terrainFlags;
       f.cold = !!hat.coldImmune || p.mods.pathfinder || (biomeAt(p.y) === Biome.Snow && this.settlements.isWarm(p));
       f.water = !!hat.waterImmune;
@@ -1309,8 +1312,9 @@ export class World {
     const st = s as Structure;
     if (!st.def.damage || this.isAlly(st.ownerId, p) || this.tickNo < p.protectedUntil) return;
     p.lastStingTick = this.tickNo;
-    p.vx += nx * SPIKE_KNOCKBACK;
-    p.vy += ny * SPIKE_KNOCKBACK;
+    const push = SPIKE_KNOCKBACK * CLASSES[p.cls].pushedMult;
+    p.vx += nx * push;
+    p.vy += ny * push;
     const owner = this.players.get(st.ownerId) ?? null;
     const ownerName = owner?.name ?? "a spike";
     this.damage(p, st.def.damage * (owner?.mods.defense ?? 1), ownerName, owner);
@@ -1651,8 +1655,12 @@ export class World {
         // Shooting your own anvil forges your bow.
         this.forge(shooter, shooter.secondary, hitStatic);
       } else if (hitStatic instanceof Structure && hitStatic.breakable && !this.allied(hitStatic.ownerId, pr.ownerId)) {
-        const bow = shooter && hasSecondary(shooter) ? WEAPONS[shooter.secondary].buildingMult : 1;
-        this.hurtBuilding(hitStatic, pr.damage * bow * (shooter?.mods.buildingDamage ?? 1), pr.ownerId, pr.angle);
+        const scratch = RULES.arrowsOnlyBreakWood && !hitStatic.def.wooden;
+        if (scratch) {
+          this.sendStaticHit(hitStatic, pr.angle, true);
+          return true;
+        }
+        this.hurtBuilding(hitStatic, pr.damage * (shooter?.mods.buildingDamage ?? 1), pr.ownerId, pr.angle);
         return true;
       }
       this.sendStaticHit(hitStatic, pr.angle, false);
@@ -1996,6 +2004,7 @@ export class World {
     const ambush = this.takeAmbush(p);
     p.reloadPrimary = reloadTicks(p, p.primary, DT_MS);
     p.flags |= PlayerFlag.Swing;
+    p.pace = Math.max(RULES.swingSlow.min, p.pace - w.hitSlow);
     const reach = PLAYER_RADIUS + w.range;
     const halfArc = MELEE_ARC / 2;
 
@@ -2003,6 +2012,8 @@ export class World {
     this.staticGrid.query(p.x - reach, p.y - reach, p.x + reach, p.y + reach, this.nearby);
     for (const id of this.nearby) {
       const s = this.statics[id]!;
+      // You can't hit a trap you can't see.
+      if (s instanceof Structure && s.def.trap && !s.revealed && !this.isAlly(s.ownerId, p)) continue;
       const o = anchor(s, p.x, p.y);
       const dx = o.x - p.x;
       const dy = o.y - p.y;
@@ -2043,20 +2054,22 @@ export class World {
     }
 
     this.nearby.length = 0;
-    this.playerGrid.query(p.x - reach, p.y - reach, p.x + reach, p.y + reach, this.nearby);
+    const far = reach + PLAYER_RADIUS * (PLAYER_HIT_SCALE - 1);
+    this.playerGrid.query(p.x - far, p.y - far, p.x + far, p.y + far, this.nearby);
     for (const id of this.nearby) {
       const q = this.players.get(id);
       if (!q || q === p || q.hp <= 0 || this.allied(p.id, q.id)) continue;
       const dx = q.x - p.x;
       const dy = q.y - p.y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      if (d - PLAYER_RADIUS > reach) continue;
+      if (d - PLAYER_RADIUS * PLAYER_HIT_SCALE > reach) continue;
       const toTarget = Math.atan2(dy, dx);
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       p.flags |= PlayerFlag.SwingHit;
       if (this.tickNo >= q.protectedUntil) {
-        q.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
-        q.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
+        const push = w.knockback * CLASSES[q.cls].pushedMult;
+        q.vx += Math.cos(toTarget) * push;
+        q.vy += Math.sin(toTarget) * push;
       }
       p.protectedUntil = 0; // attacking ends your own protection
       const hit = dmg * (hat.meleeDamageMult ?? 1) * ambush;
@@ -2081,8 +2094,8 @@ export class World {
       const toTarget = Math.atan2(dy, dx);
       if (Math.abs(angleDiff(p.angle, toTarget)) > halfArc) continue;
       p.flags |= PlayerFlag.SwingHit;
-      a.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
-      a.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
+      a.vx += Math.cos(toTarget) * w.knockback * ANIMAL_KNOCK_SHARE;
+      a.vy += Math.sin(toTarget) * w.knockback * ANIMAL_KNOCK_SHARE;
       this.damageAnimal(a, dmg * (hat.meleeDamageMult ?? 1) * p.mods.beast * ambush, p, p.x, p.y);
     }
   }
@@ -2354,9 +2367,9 @@ export class World {
     st.added.length = st.removed.length = 0;
   }
 
-  /** Hidden traps are only sent to their owner until they catch someone. */
+  /** Hidden traps are only sent to their owner and the owner's tribe until they catch someone. */
   private visibleTo(s: StaticEntity, conn: Connection): boolean {
-    return !(s instanceof Structure) || !s.def.trap || s.revealed || s.ownerId === conn.id;
+    return !(s instanceof Structure) || !s.def.trap || s.revealed || s.ownerId === conn.id || this.allied(s.ownerId, conn.id);
   }
 
   /** Phase 7: send every client what it can see. */

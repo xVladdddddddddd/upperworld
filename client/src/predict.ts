@@ -18,9 +18,9 @@
 // this off.
 
 import {
-  ABILITIES, ANIMALS, Biome, Button, CLASSES, COLLISION_PASSES, DT_MS, HATS, HELD_SECONDARY, INTERP_DELAY_MS, ITEMS,
-  MapFeature, Move, PAD_COOLDOWN_TICKS, DASH_DEPTH, PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, RESOURCES, SKINS,
-  STRUCTURE_KIND_BASE, SegmentKind, WEAPONS, closestOnSegment, keepOnMap, lerp, perkMods, stayOnLand, terrain, walkTick,
+  ABILITIES, ANIMALS, Biome, Button, CLASSES, COLLISION_PASSES, DT, DT_MS, HATS, HELD_WEAPON, INTERP_DELAY_MS, ITEMS,
+  MapFeature, Move, PAD_COOLDOWN_TICKS, DASH_DEPTH, PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, RESOURCES, RULES, SKINS,
+  STRUCTURE_KIND_BASE, SegmentKind, WEAPONS, closestOnSegment, heldSpeed, keepOnMap, lerp, perkMods, stayOnLand, terrain, walkTick,
   type AnimalState, type InputMsg, type ItemDef, type Mover, type PlayerState, type Point, type StatsMsg,
 } from "@upperworld/shared";
 
@@ -52,6 +52,9 @@ const EASE_MS = 90;
 /** How strongly "slowed" slows you: the snapshot says only that you are (abilities.ts, animals.ts). */
 const SLOWED = 0.5;
 
+/** Walking pace after `ticks` without swinging. */
+const recover = (pace: number, ticks: number): number => Math.min(1, pace + RULES.swingSlow.recoverPerSecond * DT * ticks);
+
 /** Something solid or walk-over near you, unpacked once per tick. */
 interface Near { x: number; y: number; radius: number; size: number; angle: number; def: ItemDef | null; half: number }
 
@@ -74,6 +77,7 @@ export class Predictor {
   private readonly histTick = new Int32Array(HISTORY).fill(-1);
   private readonly histX = new Float64Array(HISTORY);
   private readonly histY = new Float64Array(HISTORY);
+  private readonly histAttack = new Uint8Array(HISTORY);
   private offsetX = 0;
   private offsetY = 0;
   /** Smoothed "now" minus renderTime(), in ms. */
@@ -84,7 +88,12 @@ export class Predictor {
   private sent: InputMsg = { move: 0, aim: 0, buttons: 0 };
   private flags = 0;
   private hat = 0;
-  private slowedByBowUntil = 0;
+  /** Your swings slow you (RULES.swingSlow): the pace and next swing the last snapshot implies, and our guess for now. */
+  private knownTick = 0;
+  private knownPace = 1;
+  private knownReady = 0;
+  private pace = 1;
+  private ready = 0;
   private platformTick = -10;
   private padTick = -1000;
   private abilityDown = false;
@@ -148,7 +157,12 @@ export class Predictor {
     if (!s || !v.alive) return this.reset();
     this.flags = s.flags;
     this.hat = s.hat;
-    if (s.flags & PlayerFlag.Swing && s.held === HELD_SECONDARY) this.slowedByBowUntil = Math.max(this.slowedByBowUntil, tick + this.bowTicks());
+    this.knownPace = recover(this.knownPace, tick - this.knownTick);
+    this.knownTick = tick;
+    if (s.flags & PlayerFlag.Swing && s.held === HELD_WEAPON) {
+      this.knownPace = this.tired(this.knownPace);
+      this.knownReady = tick + this.reloadTicks();
+    }
 
     if (!this.active) {
       this.active = true;
@@ -159,7 +173,9 @@ export class Predictor {
       this.tick = tick;
       this.lastFrame = -1;
       this.histTick.fill(-1);
-      this.slowedByBowUntil = this.abilityWait = 0;
+      this.abilityWait = 0;
+      this.pace = this.knownPace = 1;
+      this.ready = this.knownReady = 0;
       this.platformTick = this.padTick = -1000;
       this.remember();
       return;
@@ -168,6 +184,7 @@ export class Predictor {
     // On a fast line (or your own PC) the answer can arrive before we took that step. Take it now: jumping there
     // instead would keep blending along the step before, which shakes you back and forth against a tree.
     if (tick - this.tick <= MAX_CATCH_UP) while (this.tick < tick) this.stepNow();
+    this.replaySwings(tick);
     // Compare with what we guessed for that tick. No guess (we were far behind): the server is right.
     const i = tick % HISTORY;
     const known = this.histTick[i] === tick;
@@ -207,13 +224,33 @@ export class Predictor {
     this.histY[i] = this.me.y;
   }
 
-  /** How long a shot keeps you slow; reloadTicks() in server/src/progression.ts. */
-  private bowTicks(): number {
-    const { secondary, cls, skins } = this.view.stats;
-    const bow = WEAPONS[secondary];
-    if (!bow) return 0;
-    const ms = bow.reloadMs / CLASSES[cls].attackSpeedMult / SKINS[skins[secondary] ?? 0].attackSpeedMult * (HATS[this.hat].reloadMult ?? 1);
+  /** Ticks between your swings; reloadTicks() in server/src/progression.ts. */
+  private reloadTicks(): number {
+    const { primary, cls, skins } = this.view.stats;
+    const ms = WEAPONS[primary].reloadMs / CLASSES[cls].attackSpeedMult / SKINS[skins[primary] ?? 0].attackSpeedMult * (HATS[this.hat].reloadMult ?? 1);
     return Math.max(1, Math.round(ms / DT_MS));
+  }
+
+  /** Your pace after one more swing. */
+  private tired(pace: number): number {
+    return Math.max(RULES.swingSlow.min, pace - WEAPONS[this.view.stats.primary].hitSlow);
+  }
+
+  /** The button is down at `tick`: swing if the weapon is ready. */
+  private swing(tick: number): void {
+    if (tick < this.ready) return;
+    this.pace = this.tired(this.pace);
+    this.ready = tick + this.reloadTicks();
+  }
+
+  /** The snapshot for `tick` says what you really swung: guess the ticks since then again from there. */
+  private replaySwings(tick: number): void {
+    this.pace = this.knownPace;
+    this.ready = this.knownReady;
+    for (let t = tick + 1; t <= this.tick; t++) {
+      this.pace = recover(this.pace, 1);
+      if (this.histAttack[t % HISTORY]) this.swing(t);
+    }
   }
 
   /** One server tick for your player, in the server's order: ability, walk, collisions. */
@@ -223,6 +260,12 @@ export class Predictor {
     this.prevY = me.y;
     const pressed = this.abilityPressed;
     this.abilityPressed = false;
+    this.pace = recover(this.pace, 1);
+    const pace = this.pace;
+    // The server swings after it moves you, so this one slows the next tick.
+    const attack = v.held === HELD_WEAPON && (input.buttons & (Button.Attack | Button.AutoAttack)) !== 0;
+    this.histAttack[this.tick % HISTORY] = attack ? 1 : 0;
+    if (attack) this.swing(this.tick);
     if (this.flags & PlayerFlag.Trapped) {
       me.vx = me.vy = me.boostX = me.boostY = 0;
       return this.remember();
@@ -231,17 +274,10 @@ export class Predictor {
     this.findNear();
 
     const cls = CLASSES[stats.cls], hat = HATS[this.hat], mods = perkMods(stats.perks);
-    let speed = PLAYER_SPEED * cls.speedMult * (hat.speedMult ?? 1) * mods.speed;
+    let speed = PLAYER_SPEED * cls.speedMult * (hat.speedMult ?? 1) * mods.speed * heldSpeed(v.held, stats.primary, stats.secondary) * pace;
     if (this.flags & PlayerFlag.Slowed) speed *= SLOWED;
     const smoke = ABILITIES[cls.ability].smoke;
     if (smoke && this.flags & PlayerFlag.Ability) speed *= smoke.speedMult;
-    if (v.held === HELD_SECONDARY && WEAPONS[stats.secondary]) {
-      const bow = WEAPONS[stats.secondary];
-      if (this.tick <= this.slowedByBowUntil) speed *= bow.reloadMoveMult;
-      // Holding the button: the next shot goes off after this move, and keeps you slow.
-      if (this.tick >= this.slowedByBowUntil && input.buttons & (Button.Attack | Button.AutoAttack)
-        && bow.cost.every((c) => stats.materials[c.material] >= c.amount)) this.slowedByBowUntil = this.tick + this.bowTicks();
-    }
     terrain(me.x, me.y, {
       roads: (v.features & MapFeature.Roads) !== 0,
       cold: !!hat.coldImmune || mods.pathfinder,

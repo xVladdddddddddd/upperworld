@@ -16,7 +16,7 @@
 
 import {
   ANIMALS, ClassId, Behavior, Biome, Button, CLASSES, DESERT_START, GROUP_LIMITS, HATS, HELD_SECONDARY, HELD_WEAPON,
-  HatAction, ITEMS, ItemGroup, MAP_SIZE, RULES, MAX_CHAT_LENGTH, Material, NO_WEAPON, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM,
+  HatAction, ITEMS, ItemGroup, MAP_SIZE, RULES, MAX_CHAT_LENGTH, Material, NO_WEAPON, PLAYER_HIT_SCALE, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM,
   RIVER_TOP, SKINS, SNOW_END, TICK_RATE, TribeAction, WEAPONS, WeaponId, biomeAt, nextSkin,
   isPerkCard, type ItemIdT, type Point,
 } from "@upperworld/shared";
@@ -171,8 +171,23 @@ export class Bot {
       this.chatter(p);
     }
     this.heal(p);
-    this.act(p);
+    if (!this.breakOut(p)) this.act(p);
     this.flush(p);
+  }
+
+  /** In a pit trap you can only hit your way out, unless the one who caught you is within reach. */
+  private breakOut(p: Player): boolean {
+    if (!p.trappedBy) return false;
+    const t = this.w.players.get(this.targetId);
+    if (t && !this.fleeing && Math.hypot(t.x - p.x, t.y - p.y) < PLAYER_RADIUS * (1 + PLAYER_HIT_SCALE) + WEAPONS[p.primary].range) return false;
+    const near: Structure[] = [];
+    this.w.structuresNear(p.x, p.y, 150, near);
+    const trap = near.find((s) => s.id === p.trappedBy);
+    if (!trap) return false;
+    this.select = HELD_WEAPON;
+    this.aim = Math.atan2(trap.y - p.y, trap.x - p.x);
+    this.buttons |= Button.AutoAttack;
+    return true;
   }
 
   /** Writes this tick's keys into the connection, as a browser would. */
@@ -642,7 +657,7 @@ export class Bot {
     const useBow = bow && d > (archer ? 220 : 450);
     this.select = useBow ? HELD_SECONDARY : HELD_WEAPON;
     const w = WEAPONS[useBow ? p.secondary : p.primary];
-    const reach = useBow ? w.range * 0.8 : PLAYER_RADIUS * 2 + w.range;
+    const reach = useBow ? w.range * 0.8 : PLAYER_RADIUS * (1 + PLAYER_HIT_SCALE) + w.range;
 
     // Aim: good players lead moving targets with arrows; everyone wobbles a little.
     const lead = useBow ? d / (w.projectile?.speed ?? 1600) : 0;
@@ -747,7 +762,7 @@ export class Bot {
 
   /** Chopping a tree also hits whoever stands beside it. People stop for a newcomer. */
   private wouldHitNewcomer(p: Player): boolean {
-    const reach = PLAYER_RADIUS * 2 + WEAPONS[p.primary].range;
+    const reach = PLAYER_RADIUS * (1 + PLAYER_HIT_SCALE) + WEAPONS[p.primary].range;
     for (const q of this.w.players.values()) {
       if (q !== p && q.age < FAIR_GAME_AGE && q.id !== p.lastAttackerId && Math.hypot(q.x - p.x, q.y - p.y) < reach && !this.w.allied(p.id, q.id)) return true;
     }

@@ -8,7 +8,7 @@ the game reads them, not this page.
 ## In one minute
 
 You start with your fists. Hit trees and rocks, build a windmill, fence it in, and age up. Every age gives you a card:
-a building, a class, or a perk. Fight other players for part of what they carry, race them to fallen stars, or go
+a building or a class. Fight other players for part of what they carry, race them to fallen stars, or go
 down the middle road to a boss. When you die you lose your age and your materials, but keep your buildings and hats,
 and earn double XP until you have half of it back.
 
@@ -42,12 +42,12 @@ What the cards offer:
 | --- | --- |
 | 2, 4, 5, 7, 8, 9 | Buildings and food |
 | 3 | Class: Melee or Archer |
-| 6 | The other branch's weapon, or a perk instead |
+| 6 | The other branch's weapon |
 | 10 | Class: Heavy Knight or Samurai (from Melee), Huntsman or Scout (from Archer) |
 | 11 | Anvil |
 | 16 | Your class's better weapon |
 | 22 | Triple crossbow, for a Huntsman with the crossbow |
-| 12 to 15, 17 to 21, 23 to 40 | One of three random perks |
+| 12 to 15, 17 to 21, 23 to 40 | Nothing while perks are off; otherwise one of three random perks |
 
 ## Classes
 
@@ -55,7 +55,7 @@ What the cards offer:
 | --- | --- | --- | --- | --- |
 | Melee | age 3 | fights up close | Sword; Normal bow at 6 | Lunge |
 | Archer | age 3 | fights from range | Normal bow; Sword at 6 | Roll |
-| Heavy Knight | Melee, 10 | +30% health, 5% slower, breaks bases | Basic axe, then Double axe | Ground slam |
+| Heavy Knight | Melee, 10 | +30% health, 5% slower, hard to push, breaks bases | Basic axe, then Double axe | Ground slam |
 | Samurai | Melee, 10 | attacks 15% faster | Short katana, then Katana | Dash strike |
 | Huntsman | Archer, 10 | +25% bow range | Large bow, then Crossbow, then Triple crossbow | Volley |
 | Scout | Archer, 10 | 10% faster | Large sword, then Poisonous bow | Smoke |
@@ -78,23 +78,33 @@ What the cards offer:
 
 ## Weapons
 
-Swords and katanas are for fighting, axes for bases, bows for distance. Drawing a bow slows you to 80% while it reloads.
-"Per second" ignores class, hat and ore bonuses.
+The numbers follow moomoo's weapon with the same job. You have 100 health (a Heavy Knight 130) and food heals 20 or 40 at once, so what
+counts is how many hits it takes: three from any blade, two with the Bull Helmet. Swords and katanas win by reach, axes by
+breaking buildings, the large sword by hitting first and pushing away, bows by keeping their distance.
 
-| Weapon | Damage | Reload | Per second | Reach | Gathers | Ore tier | Against buildings | Costs per shot |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Fists | 15 | 250 ms | 60 | 55 | 1 | 1 | ×0.5 |  |
-| Sword | 35 | 300 ms | 117 | 80 | 2 | 2 | ×0.7 |  |
-| Large sword | 41 | 300 ms | 137 | 92 | 2 | 3 | ×0.7 |  |
-| Basic axe | 47 | 400 ms | 118 | 82 | 3 | 3 | ×1.3 |  |
-| Double axe | 54 | 400 ms | 135 | 88 | 4 | 4 | ×1.7 |  |
-| Short katana | 34 | 280 ms | 121 | 85 | 2 | 3 | ×0.6 |  |
-| Katana | 39 | 280 ms | 139 | 95 | 2 | 4 | ×0.6 |  |
-| Normal bow | 22 | 600 ms | 37 | 800 |  |  | ×0.6 | 4 wood |
-| Large bow | 38 | 600 ms | 63 | 1000 |  |  | ×0.6 | 5 wood |
-| Crossbow | 60 | 1000 ms | 60 | 1000 |  |  | ×0.6 | 5 wood, 1 iron |
-| Triple crossbow | 32 × 3 | 1100 ms | 87 | 1000 |  |  | ×0.6 | 5 wood, 1 iron |
-| Poisonous bow | 19 | 450 ms | 42 | 800 |  |  | ×0.6 | 4 wood, 1 iron |
+| Weapon | Like moomoo's | Damage | Reload | Reach | Walking speed | Gathers | Ore tier | Against buildings | Costs per shot |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Fists | tool hammer | 25 | 300 ms | 40 | 100% | 1 | 1 | ×1 |  |
+| Sword | short sword | 35 | 300 ms | 75 | 85% | 2 | 2 | ×1 |  |
+| Large sword | polearm | 45 | 650 ms | 95 | 82% | 2 | 3 | ×1 |  |
+| Basic axe | hand axe and great hammer | 48 | 400 ms | 65 | 100% | 3 | 3 | ×1.6 |  |
+| Double axe | great axe and great hammer | 49 | 400 ms | 65 | 100% | 4 | 4 | ×2 |  |
+| Short katana | short sword | 35 | 300 ms | 77 | 85% | 2 | 3 | ×1 |  |
+| Katana | katana | 40 | 300 ms | 80 | 80% | 2 | 4 | ×1 |  |
+| Normal bow | hunting bow | 25 | 600 ms | 1000 | 75% |  |  | wood only | 4 wood |
+| Large bow | crossbow | 32 | 700 ms | 1200 | 70% |  |  | wood only | 5 wood |
+| Crossbow | musket | 50 | 1000 ms | 1200 | 60% |  |  | wood only | 5 wood, 1 iron |
+| Triple crossbow | (ours) | 25 × 3 | 1100 ms | 1000 | 60% |  |  | wood only | 5 wood, 1 iron |
+| Poisonous bow | (ours) | 20, then 5 per second for 4 s | 450 ms | 1000 | 75% |  |  | wood only | 4 wood, 1 iron |
+
+How fighting works, as in moomoo:
+
+- **Weight.** What you hold slows you (the table's walking speed). Food or a building in your hands halves your speed.
+- **Swinging slows you too.** Each swing takes 30% off your speed, and it comes back within a third of a second. One swing
+  costs a step; holding the button while you chase drags you down to 40% (`RULES.swingSlow`).
+- **Hits push.** About 60 units per hit, 80 from the large sword. Heavy Knights are pushed 40% as far.
+- **Reach.** A player counts as 1.8 times their size when you swing at them.
+- **Arrows** only damage wooden walls, doors, windows and fences. Everything else stops them (`RULES.arrowsOnlyBreakWood`).
 
 Trees and stone can be hit with anything. Iron, coal, gold and silver need ore tier 2; sapphire and ruby tier 3;
 emerald and diamond tier 4.
@@ -114,7 +124,8 @@ stage, in this order. Each stage replaces the one before.
 
 ## Perks
 
-Three random ones at each perk age. "Times" is how often you can take the same one.
+**Perks are switched off** (`RULES.perks = false`) at the owner's request, for now. Ages that would only offer perks pass
+without a card. With `true`: three random ones at each perk age. "Times" is how often you can take the same one.
 
 | Perk | Effect | Times |
 | --- | --- | --- |
@@ -143,13 +154,13 @@ Everyone starts with the apple, wood wall, spikes and windmill. "Replaces" cards
 | --- | --- | --- | --- | --- |
 | 1 | Apple | 10 food |  | Restores 20 health |
 | 1 | Wood wall | 10 wood | 380 | Blocks enemies |
-| 1 | Spikes | 20 wood, 5 stone | 400 | 15 damage to enemies that touch it |
+| 1 | Spikes | 20 wood, 5 stone | 400 | 20 damage to enemies that touch it, and throws them back |
 | 1 | Windmill | 50 wood, 10 stone | 400 | Earns 1 gold per second |
 | 2 | Cookie | 15 food |  | Restores 40 health |
 | 2 | Stone wall | 25 stone | 900 | Replaces your wood wall: more than twice the health |
-| 4 | Pit trap | 30 wood, 30 stone | 500 | Traps enemies in place; hidden from them |
+| 4 | Pit trap | 30 wood, 30 stone | 500 | Holds enemies until it breaks; only your tribe sees it |
 | 4 | Boost pad | 5 wood, 20 stone | 150 | Launches you forward |
-| 5 | Greater spikes | 30 wood, 10 stone | 500 | Replaces your spikes: 25 damage |
+| 5 | Greater spikes | 30 wood, 10 stone | 500 | Replaces your spikes: 35 damage |
 | 5 | Faster windmill | 60 wood, 20 stone | 500 | Replaces your windmill: 1.5 gold per second |
 | 5 | Mine | 20 wood, 100 stone | can't be broken | Gives stone when hit |
 | 5 | Sapling | 150 wood | can't be broken | Gives wood when hit |
@@ -162,8 +173,8 @@ Everyone starts with the apple, wood wall, spikes and windmill. "Replaces" cards
 | 7 | Turret | 200 wood, 150 stone | 800 | Shoots nearby enemies; burns 1 coal per shot |
 | 7 | Platform | 20 wood | 300 | Stand on it to shoot over walls |
 | 8 | Power mill | 100 wood, 50 stone, 10 coal | 800 | Replaces your windmill: 2 gold per second |
-| 9 | Poison spikes | 35 wood, 15 stone | 600 | Replaces your spikes: 20 damage, then poison |
-| 9 | Spinning spikes | 30 wood, 20 stone | 500 | Replaces your spikes: 32 damage |
+| 9 | Poison spikes | 35 wood, 15 stone | 600 | Replaces your spikes: 30 damage, then poison |
+| 9 | Spinning spikes | 30 wood, 20 stone | 500 | Replaces your spikes: 45 damage |
 | 9 | Spawn pad | 100 wood, 100 stone | 400 | You respawn here |
 | 11 | Anvil | 50 wood, 100 stone, 10 iron | 600 | Hit it to forge your weapon: silver, sapphire, ruby, emerald, diamond |
 
@@ -171,7 +182,10 @@ Everyone starts with the apple, wood wall, spikes and windmill. "Replaces" cards
   back. With `RULES.hurtOwnBuildings = false` they repair instead (10% of the health for 5% of the cost), and **G** takes
   one of yours down and returns half its cost.
 - Breaking an enemy's building returns 35% of its cost and pays 1 XP per 20 health.
-- Hitting somebody's spikes with a melee weapon hurts you for a quarter of their damage.
+- Spikes throw you about 300 units back, over eight times your radius, so where they are placed matters: into a wall, a
+  trap or more spikes. Hitting them with a weapon costs nothing (`RULES.spikeThorns = 0`).
+- A pit trap holds you until it breaks. Face it and hit it to get out. Nobody but the owner's tribe can see or hit it
+  before it has caught someone.
 - How many you can have: wall 30, spike 15, windmill 7, mine 1, sapling 2, trap 6, boost pad 12, healing pad 4, blocker 3, teleporter 2, spawn pad 1, turret 2, platform 12, farm plot 6, anvil 1, post 30, segment 40, bed 1, chest 2, workbench 1, furnace 1, weapon rack 1, decoration 6.
 - When your base is attacked you get a message and a mark on the minimap.
 
@@ -309,19 +323,19 @@ A chain that teaches the game, one at a time. Dying keeps your place in it.
 
 ## Balance, measured
 
-Six simulated hours with 20 bots, with the numbers above:
+Duels on open grass between two simulated players of about average skill (they weave, eat, and mis-aim), 160 per pairing.
+How often the row beats the average opponent of its age:
 
-| Class | Hours alive | Kills | Deaths | Kills per hour | Kills per death |
-| --- | --- | --- | --- | --- | --- |
-| None yet | 26.3 | 27 | 87 | 1.0 | 0.3 |
-| Melee | 57.7 | 287 | 309 | 5.0 | 0.9 |
-| Archer | 17.0 | 86 | 111 | 5.1 | 0.8 |
-| Heavy Knight | 7.4 | 38 | 28 | 5.1 | 1.4 |
-| Samurai | 8.3 | 54 | 16 | 6.5 | 3.4 |
-| Scout | 0.2 | 1 | 2 | | |
-| Huntsman | 0.3 | 4 | 1 | | |
+| Age 10 | Wins | Age 16 and up | Wins |
+| --- | --- | --- | --- |
+| Heavy Knight | 36% | Heavy Knight | 47% |
+| Samurai | 33% | Samurai | 65% |
+| Huntsman | 62% | Huntsman, crossbow | 45% |
+| Scout | 67% | Huntsman, triple crossbow | 58% |
+| | | Scout | 38% |
 
-Bots rarely get far as archers, so Scout and Huntsman need real players before anyone tunes them on numbers.
+No walls, traps or teammates there, which is what the Heavy Knight and the Samurai are better with. In three simulated hours
+with 20 bots, levelling is as fast as before, and the Samurai won 1.8 fights per death, down from 3.4.
 
 ## Switches
 

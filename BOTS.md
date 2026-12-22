@@ -77,7 +77,7 @@ Hat to travel).
 
 They play by the 2.0 rules too:
 
-- They pick perks that suit their role, and use their class ability when `RULES.abilities` is on: dashes to close in or get away, the slam when
+- They pick perks that suit their role when `RULES.perks` is on, and use their class ability when `RULES.abilities` is on: dashes to close in or get away, the slam when
   somebody is close, volley at range, smoke before a fight or to escape one.
 - They walk over bridges instead of wading, and through the zig-zag door of an arena.
 - Strong ones race to fallen stars and try the bosses.
