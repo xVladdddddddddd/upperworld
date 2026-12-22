@@ -13,6 +13,8 @@ import {
   MapFeature, darkness,
 } from "@upperworld/shared";
 import { bus } from "./bus.ts";
+import { PREDICTION } from "./config.ts";
+import { Predictor } from "./predict.ts";
 
 export interface StaticObject {
   id: number;
@@ -144,6 +146,9 @@ export class GameState {
   ability: AbilityMsg & { readyAt: number } = { id: 0, cooldownMs: 0, leftMs: 0, readyAt: 0 };
   goal: GoalMsg = { index: 0, progress: 0, done: false };
 
+  /** Your own player, drawn ahead of the server's answer (predict.ts). */
+  readonly predictor = new Predictor(this);
+
   private readonly snapshots: BufferedSnapshot[] = [];
   private readonly infos = new Map<number, { name: string; skin: number }>();
   private readonly swings = new Map<number, { time: number; hand: number }>();
@@ -212,6 +217,7 @@ export class GameState {
       }
     }
     for (const id of s.staticRemoves) this.statics.delete(id);
+    if (PREDICTION) this.predictor.onSnapshot(s.tick, s.players, s.animals);
   }
 
   /** Server time we are drawing, in ms. */
@@ -294,6 +300,12 @@ export class GameState {
         swingHand: swing?.hand ?? 0,
       });
     }
+    const me = this.predictor.active ? out.find((p) => p.id === this.myId) : undefined;
+    if (me) {
+      me.x = this.predictor.x;
+      me.y = this.predictor.y;
+      me.angle = this.predictor.aim;
+    }
     return out;
   }
 
@@ -351,6 +363,7 @@ export class GameState {
   }
 
   reset(): void {
+    this.predictor.reset();
     this.chat.clear();
     this.allies = [];
     this.coast = [];

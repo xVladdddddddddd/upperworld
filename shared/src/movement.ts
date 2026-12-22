@@ -5,6 +5,8 @@
 import { Move } from "./protocol.ts";
 import { Biome, biomeAt } from "./biomes.ts";
 import { DT, MAP_SIZE, PLAYER_ACCEL, PLAYER_RADIUS, RIVER_CURRENT, RIVER_SPEED_MULT, SNOW_SPEED_MULT } from "./constants.ts";
+import { distToPolygonEdge, inPolygon } from "./map/helpers.ts";
+import type { Point } from "./map/types.ts";
 import { ROAD_SPEED_MULT, onBridge, onRoad } from "./data/roads.ts";
 
 /** Collision passes per tick; a few passes settle crowds without jitter. */
@@ -100,4 +102,26 @@ export function walkTick(m: Mover, move: number, speed: number, push: number, bl
 export function keepOnMap(m: { x: number; y: number }): void {
   m.x = Math.min(MAP_SIZE - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, m.x));
   m.y = Math.min(MAP_SIZE - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, m.y));
+}
+
+/** At least `margin` from the sea or, on a map without one, from the map's edge. */
+export function insideCoast(coast: readonly Point[] | undefined, x: number, y: number, margin = 0): boolean {
+  if (x < margin || y < margin || x > MAP_SIZE - margin || y > MAP_SIZE - margin) return false;
+  return !coast || (inPolygon(coast, x, y) && distToPolygonEdge(coast, x, y) >= margin);
+}
+
+/** The sea stops you like a wall: slide along the coast if one axis still works. (ox, oy) is where you came from. */
+export function stayOnLand(coast: readonly Point[], m: { x: number; y: number; vx: number; vy: number }, ox: number, oy: number): void {
+  if (insideCoast(coast, m.x, m.y, COAST_MARGIN)) return;
+  if (insideCoast(coast, m.x, oy, COAST_MARGIN)) {
+    m.y = oy;
+    m.vy = 0;
+  } else if (insideCoast(coast, ox, m.y, COAST_MARGIN)) {
+    m.x = ox;
+    m.vx = 0;
+  } else {
+    m.x = ox;
+    m.y = oy;
+    m.vx = m.vy = 0;
+  }
 }

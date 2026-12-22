@@ -5,7 +5,7 @@
 
 import {
   ABILITIES, ARENAS, EffectKind, FeedKind, GOALS, HIDE_AFTER_MS, MapFeature, MarkKind, NIGHT_AGGRO_MULT, NIGHT_XP_MULT, PLACE_PROBLEM_TEXT, RULES, STAR,
-  canMount, darkness, encodeAbility, encodeEffect, encodeFeed, encodeGoal, encodeMark, terrain, walkTick, COAST_MARGIN, COLLISION_PASSES, DASH_DEPTH, PAD_COOLDOWN_TICKS, xpForAge, type GoalKind,
+  canMount, darkness, encodeAbility, encodeEffect, encodeFeed, encodeGoal, encodeMark, stayOnLand, terrain, walkTick, COLLISION_PASSES, DASH_DEPTH, PAD_COOLDOWN_TICKS, xpForAge, type GoalKind,
   ANIMALS, ARENA_ENABLED, Behavior, BossAction, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
   ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, NO_STATIC,
   PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES,
@@ -590,7 +590,7 @@ export class World {
       if (a.trappedBy) a.vx = a.vy = 0;
       const ox = a.x, oy = a.y;
       moveAnimal(a, this.roads);
-      if (this.map?.coast) this.stayOnLand(a, ox, oy);
+      if (this.map?.coast) stayOnLand(this.map.coast, a, ox, oy);
       const leader = a.leaderId ? this.players.get(a.leaderId) : undefined;
       if (leader && Math.hypot(leader.x - a.x, leader.y - a.y) > LEAD_BREAK) this.releaseLead(leader);
     }
@@ -1228,24 +1228,7 @@ export class World {
         this.mover = p;
         walkTick(p, p.move, speed, this.ground.push, this.dashBlocked);
       }
-      if (this.map?.coast) this.stayOnLand(p, ox, oy);
-    }
-  }
-
-  /** The sea stops you like a wall: slide along the coast if one axis still works. */
-  private stayOnLand(m: { x: number; y: number; vx: number; vy: number }, ox: number, oy: number): void {
-    const ok = (x: number, y: number) => this.onLand(x, y, COAST_MARGIN);
-    if (ok(m.x, m.y)) return;
-    if (ok(m.x, oy)) {
-      m.y = oy;
-      m.vy = 0;
-    } else if (ok(ox, m.y)) {
-      m.x = ox;
-      m.vx = 0;
-    } else {
-      m.x = ox;
-      m.y = oy;
-      m.vx = m.vy = 0;
+      if (this.map?.coast) stayOnLand(this.map.coast, p, ox, oy);
     }
   }
 
@@ -1422,6 +1405,7 @@ export class World {
     if (t < p.protectedUntil) p.flags |= PlayerFlag.Protected;
     if (t < p.slowUntil) p.flags |= PlayerFlag.Slowed;
     if (p.poisonTicks > 0) p.flags |= PlayerFlag.Poisoned;
+    if (p.trappedBy) p.flags |= PlayerFlag.Trapped;
   }
 
   /** Can this player see `q`? Allies always; hidden players only from close by. */

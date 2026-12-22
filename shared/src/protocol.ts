@@ -146,6 +146,8 @@ export const PlayerFlag = {
   Hidden: 32,
   /** Bush Gear, standing still: draw a bush. */
   Bush: 64,
+  /** Held by a pit trap: can't move. */
+  Trapped: 128,
 } as const;
 
 const pos = (v: number) => clamp(Math.round(v), 0, MAP_SIZE);

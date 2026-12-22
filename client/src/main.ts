@@ -335,17 +335,23 @@ bus.on("staticHit", ({ target }) => {
 
 // Send input at most once per tick, and only when something changed. The
 // server keeps applying the last input it got, so silence means "same as before".
+// Keys and buttons go out at once (frame() below asks), so the prediction and
+// the server start on the same tick; only the aim waits for the timer.
 let lastSent: InputMsg | null = null;
-setInterval(() => {
+function sendInput(): void {
   if (!net.connected || !state.alive) return;
   const cur = input.current();
   if (lastSent && cur.move === lastSent.move && cur.buttons === lastSent.buttons && Math.abs(cur.aim - lastSent.aim) < 0.01) return;
   net.input(cur);
   lastSent = cur;
-}, DT_MS);
+}
+setInterval(sendInput, DT_MS);
 
 function frame(): void {
-  renderer.aim = input.current().aim;
+  const cur = input.current();
+  if (cur.move !== lastSent?.move || cur.buttons !== lastSent.buttons) sendInput();
+  state.predictor.update(cur, net.rtt, performance.now());
+  renderer.aim = cur.aim;
   if (ITEMS[state.held]?.segment === undefined) segmentPicker.first = null;
   [renderer.mouseX, renderer.mouseY] = renderer.screenToWorld(input.mouseX, input.mouseY);
   renderer.draw(state);
