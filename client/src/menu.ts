@@ -3,7 +3,7 @@
 // It only collects choices and reports them through the on* callbacks; main.ts
 // does the networking. Turn it off with MENU_ENABLED (config.ts).
 
-import { HELD_WEAPON, SKIN_COLORS, WeaponId, type DiedMsg } from "@upperworld/shared";
+import { HELD_WEAPON, RULES, SKIN_COLORS, WeaponId, type DiedMsg } from "@upperworld/shared";
 import { DEATH_SCREEN_MS, MENU_ENABLED } from "./config.ts";
 import { formatNumber } from "./hud.ts";
 import { el, iconEl, uiIcon, type UiIcon } from "./icons.ts";
@@ -11,6 +11,10 @@ import { drawPlayer } from "./render/player.ts";
 import { fetchStatus, loadServers, type ServerEntry, type ServerStatus } from "./servers.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Lines of the menu about a rule that is switched off (data-rule in index.html) disappear. */
+const RULE_ON: Record<string, boolean> = { abilities: RULES.abilities, demolish: !RULES.hurtOwnBuildings };
+for (const line of document.querySelectorAll<HTMLElement>("[data-rule]")) if (!RULE_ON[line.dataset.rule!]) line.remove();
 
 /** Play again does nothing for this long after dying, so a click meant for the fight doesn't skip the screen. */
 const DEATH_ARM_MS = 700;

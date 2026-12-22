@@ -682,7 +682,7 @@ export class Bot {
 
   /** Presses R when the class ability would help right now; better players see the moment more often. */
   private useAbility(p: Player, t: Player, d: number, useBow: boolean): void {
-    if (this.w.tickNo < p.abilityReady || p.trappedBy || this.rand() > 0.05 + this.skill * 0.15) return;
+    if (!RULES.abilities || this.w.tickNo < p.abilityReady || p.trappedBy || this.rand() > 0.05 + this.skill * 0.15) return;
     const a = abilityOf(p);
     const press =
       a.slam ? d < a.slam.radius && !this.fleeing :
@@ -930,7 +930,7 @@ export class Bot {
   }
 
   private canRepair(p: Player, s: Structure): boolean {
-    return RULES.repair.perHit > 0 && s.def.cost.every((c) => p.materials[c.material] >= Math.ceil(c.amount * RULES.repair.costShare));
+    return !RULES.hurtOwnBuildings && RULES.repair.perHit > 0 && s.def.cost.every((c) => p.materials[c.material] >= Math.ceil(c.amount * RULES.repair.costShare));
   }
 
   private nearestAnimal(p: Player, hostile: boolean): Animal | null {

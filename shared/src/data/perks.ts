@@ -3,6 +3,8 @@
 // number, so a perk is just a row, like a hat (hats.ts): delete a row to drop
 // it, or empty PERK_AGES to have no perks at all.
 
+import { RULES } from "./rules.ts";
+
 export interface PerkDef {
   readonly name: string;
   readonly description: string;
@@ -114,7 +116,8 @@ export function perkMods(counts: readonly number[]): PerkMods {
  * three cards instead of a reroll.
  */
 export function perkOffers(counts: readonly number[], age: number, seed: number, hasBow: boolean, n = PERK_CHOICES): number[] {
-  const pool = PERKS.map((_, i) => i).filter((i) => (counts[i] ?? 0) < PERKS[i].max && (hasBow || !PERKS[i].needsBow));
+  const pool = PERKS.map((_, i) => i).filter((i) => (counts[i] ?? 0) < PERKS[i].max && (hasBow || !PERKS[i].needsBow)
+    && (RULES.abilities || !PERKS[i].cooldownMult));
   const out: number[] = [];
   let h = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(age + 1, 0xc2b2ae35);
   while (out.length < n && pool.length > 0) {

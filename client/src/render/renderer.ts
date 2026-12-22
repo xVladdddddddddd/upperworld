@@ -79,7 +79,7 @@ export class Renderer {
   private readonly tracks = new Map<number, Track>();
   private readonly animalTracks = new Map<number, Track>();
   /** Trees over your head turn see-through. */
-  private readonly fades = new Map<number, number>();
+  private readonly fades = new Map<number, { alpha: number; over: boolean }>();
   private readonly ghosts = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
   private readonly plate: NamePlate = { side: "enemy", tribe: undefined, chat: undefined, leader: false, lagPercent: 0 };
   private frame = 0;
@@ -454,15 +454,22 @@ export class Renderer {
     this.ctx.drawImage(sprite, x - r, -r, r * 2, r * 2);
   }
 
-  /** A crown over your own head fades, so you never lose yourself under a tree. */
+  /**
+   * A crown over your own head fades, so you never lose yourself under a tree. It fades from just beyond where the
+   * trunk stops you and comes back further out: with one distance for both, leaning on it would make it flicker.
+   */
   private drawCanopy(s: StaticObject, me: RenderPlayer | undefined, now: number): void {
     const { ctx } = this;
-    const over = me !== undefined && Math.hypot(me.x - s.x, me.y - s.y) < s.size + PLAYER_RADIUS * 0.4;
-    let alpha = this.fades.get(s.id) ?? 1;
-    if (over || alpha < 1) {
-      alpha += ((over ? 0.5 : 1) - alpha) * Math.min(1, this.dt * 9);
-      if (alpha > 0.995) this.fades.delete(s.id);
-      else this.fades.set(s.id, alpha);
+    const d = me ? Math.hypot(me.x - s.x, me.y - s.y) : Infinity;
+    const touch = s.size * RESOURCES[s.kind].colliderScale + PLAYER_RADIUS;
+    let fade = this.fades.get(s.id);
+    if (!fade && d < touch + 8) this.fades.set(s.id, (fade = { alpha: 1, over: true }));
+    let alpha = 1;
+    if (fade) {
+      fade.over = d < touch + (fade.over ? 30 : 8);
+      fade.alpha += ((fade.over ? 0.5 : 1) - fade.alpha) * Math.min(1, this.dt * 9);
+      alpha = fade.alpha;
+      if (alpha > 0.995 && !fade.over) this.fades.delete(s.id);
     }
     ctx.globalAlpha = alpha;
     this.drawStatic(s, now);

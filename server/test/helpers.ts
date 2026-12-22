@@ -1,4 +1,5 @@
-import { decodeServerMessage, type ServerMessage } from "@upperworld/shared";
+import { afterAll, beforeAll } from "vitest";
+import { RULES, decodeServerMessage, type ServerMessage } from "@upperworld/shared";
 import { Connection } from "../src/connection.ts";
 import type { Player } from "../src/entities.ts";
 import type { World } from "../src/world.ts";
@@ -29,4 +30,11 @@ export function clearSpot(world: World, r = 500): [number, number] {
     }
   }
   throw new Error("no clear spot");
+}
+
+/** Inside a describe: plays its tests with a rule set the other way, so rules that are off now stay tested. */
+export function withRule<K extends keyof typeof RULES>(key: K, value: (typeof RULES)[K]): void {
+  const before = RULES[key];
+  beforeAll(() => void (RULES[key] = value));
+  afterAll(() => void (RULES[key] = before));
 }

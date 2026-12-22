@@ -9,7 +9,7 @@ import type { Bot } from "../src/bots/bot.ts";
 import { ROLE_TABLE } from "../src/bots/roles.ts";
 import { Route } from "../src/bots/route.ts";
 import { World } from "../src/world.ts";
-import { clearSpot, connect } from "./helpers.ts";
+import { clearSpot, connect, withRule } from "./helpers.ts";
 
 const minutes = (world: World, m: number, until?: () => boolean) => {
   for (let i = 0; i < m * 60 * TICK_RATE; i++) {
@@ -104,36 +104,44 @@ describe("bots", () => {
     expect(b().targetId).toBe(0);
   });
 
-  it("use their class ability in a fight", () => {
-    const world = only("pvp", 1, 3, false);
-    const b = () => bots(world)[0];
-    minutes(world, 15, () => (b().conn.player?.age ?? 0) >= 5 && b().conn.player!.hp === b().conn.player!.maxHp);
-    const p = body(b());
-    const me = connect(world, "me");
-    me.player.age = p.age;
-    p.cls = ClassId.Huntsman;
-    p.secondary = WeaponId.LargeBow;
-    p.materials[Material.Wood] = 500;
-    me.player.x = p.x + 250;
-    me.player.y = p.y;
-    minutes(world, 1, () => {
-      me.player.hp = 100; // stays standing
-      return p.abilityReady > 0;
+  describe("with abilities switched on", () => {
+    withRule("abilities", true);
+
+    it("use their class ability in a fight", () => {
+      const world = only("pvp", 1, 3, false);
+      const b = () => bots(world)[0];
+      minutes(world, 15, () => (b().conn.player?.age ?? 0) >= 5 && b().conn.player!.hp === b().conn.player!.maxHp);
+      const p = body(b());
+      const me = connect(world, "me");
+      me.player.age = p.age;
+      p.cls = ClassId.Huntsman;
+      p.secondary = WeaponId.LargeBow;
+      p.materials[Material.Wood] = 500;
+      me.player.x = p.x + 250;
+      me.player.y = p.y;
+      minutes(world, 1, () => {
+        me.player.hp = 100; // stays standing
+        return p.abilityReady > 0;
+      });
+      expect(p.abilityReady).toBeGreaterThan(0);
     });
-    expect(p.abilityReady).toBeGreaterThan(0);
   });
 
-  it("repair their damaged buildings", () => {
-    const world = only("builder", 1, 4);
-    const b = () => bots(world)[0];
-    const mill = () => [...world.structures.values()].find((s) => s.ownerId === b().conn.id && s.def.pps);
-    minutes(world, 6, () => !!mill() && b().conn.player!.age >= 3);
-    const s = mill()!;
-    body(b()).materials[Material.Wood] += 200;
-    body(b()).materials[Material.Stone] += 200;
-    s.hp = s.maxHp * 0.3;
-    minutes(world, 3, () => s.hp === s.maxHp);
-    expect(s.hp).toBeGreaterThan(s.maxHp * 0.6);
+  describe("when swings repair your own buildings", () => {
+    withRule("hurtOwnBuildings", false);
+
+    it("repair their damaged buildings", () => {
+      const world = only("builder", 1, 4);
+      const b = () => bots(world)[0];
+      const mill = () => [...world.structures.values()].find((s) => s.ownerId === b().conn.id && s.def.pps);
+      minutes(world, 6, () => !!mill() && b().conn.player!.age >= 3);
+      const s = mill()!;
+      body(b()).materials[Material.Wood] += 200;
+      body(b()).materials[Material.Stone] += 200;
+      s.hp = s.maxHp * 0.3;
+      minutes(world, 3, () => s.hp === s.maxHp);
+      expect(s.hp).toBeGreaterThan(s.maxHp * 0.6);
+    });
   });
 
   it("know the bridges and the way into an arena", () => {

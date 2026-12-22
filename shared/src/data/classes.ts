@@ -5,6 +5,7 @@
 // Perks (perks.ts) take the ids from 128 up.
 
 import { AbilityId, type AbilityIdT } from "./abilities.ts";
+import { RULES } from "./rules.ts";
 import { ITEMS } from "./items.ts";
 import { PERK_AGES } from "./perks.ts";
 import { WeaponId, type WeaponIdT } from "./weapons.ts";
@@ -61,17 +62,20 @@ export interface ClassCard {
 
 export const CLASS_CARD_BASE = 64;
 
+/** The part of a card's text about its ability, while there are abilities. */
+const onR = (what: string) => (RULES.abilities ? `. R: ${what}` : "");
+
 export const CLASS_CARDS: readonly ClassCard[] = [
-  { name: "Melee", description: "A sword: gathers twice as fast and fights up close. R: lunge", age: 3, requires: ClassId.None, becomes: ClassId.Melee, primary: WeaponId.Sword },
-  { name: "Archer", description: "A bow: fights from range, gathers with fists until age 6. R: roll", age: 3, requires: ClassId.None, becomes: ClassId.Archer, secondary: WeaponId.NormalBow },
+  { name: "Melee", description: "A sword: gathers twice as fast and fights up close" + onR("lunge"), age: 3, requires: ClassId.None, becomes: ClassId.Melee, primary: WeaponId.Sword },
+  { name: "Archer", description: "A bow: fights from range, gathers with fists until age 6" + onR("roll"), age: 3, requires: ClassId.None, becomes: ClassId.Archer, secondary: WeaponId.NormalBow },
 
   { name: "Normal bow", description: "A bow as your second weapon", age: 6, requires: ClassId.Melee, secondary: WeaponId.NormalBow },
   { name: "Sword", description: "A sword: better damage, mines tier 3 ores", age: 6, requires: ClassId.Archer, primary: WeaponId.Sword },
 
-  { name: "Heavy Knight", description: "An axe that breaks bases. +30% health, 5% slower. R: ground slam", age: 10, requires: ClassId.Melee, becomes: ClassId.HeavyKnight, primary: WeaponId.BasicAxe },
-  { name: "Samurai", description: "A short katana. 15% faster attacks. R: dash strike", age: 10, requires: ClassId.Melee, becomes: ClassId.Samurai, primary: WeaponId.ShortKatana },
-  { name: "Huntsman", description: "A large bow. +25% range. R: volley of arrows", age: 10, requires: ClassId.Archer, becomes: ClassId.Huntsman, secondary: WeaponId.LargeBow },
-  { name: "Scout", description: "A large sword. 10% faster. R: smoke", age: 10, requires: ClassId.Archer, becomes: ClassId.Scout, primary: WeaponId.LargeSword },
+  { name: "Heavy Knight", description: "An axe that breaks bases. +30% health, 5% slower" + onR("ground slam"), age: 10, requires: ClassId.Melee, becomes: ClassId.HeavyKnight, primary: WeaponId.BasicAxe },
+  { name: "Samurai", description: "A short katana. 15% faster attacks" + onR("dash strike"), age: 10, requires: ClassId.Melee, becomes: ClassId.Samurai, primary: WeaponId.ShortKatana },
+  { name: "Huntsman", description: "A large bow. +25% range" + onR("volley of arrows"), age: 10, requires: ClassId.Archer, becomes: ClassId.Huntsman, secondary: WeaponId.LargeBow },
+  { name: "Scout", description: "A large sword. 10% faster" + onR("smoke"), age: 10, requires: ClassId.Archer, becomes: ClassId.Scout, primary: WeaponId.LargeSword },
 
   { name: "Double axe", description: "Gathers 4 per hit and tears buildings down", age: 16, requires: ClassId.HeavyKnight, primary: WeaponId.DoubleAxe },
   { name: "Katana", description: "The longest, fastest blade", age: 16, requires: ClassId.Samurai, primary: WeaponId.Katana },

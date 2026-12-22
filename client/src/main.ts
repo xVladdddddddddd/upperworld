@@ -6,7 +6,7 @@
 import "@fontsource-variable/fredoka";
 import "@fontsource/hammersmith-one";
 import {
-  DT_MS, ITEMS, ItemGroup, MarkKind, NO_STATIC, RESOURCES, ServerMsg, isStructureKind,
+  DT_MS, ITEMS, ItemGroup, MarkKind, NO_STATIC, RESOURCES, RULES, ServerMsg, isStructureKind,
   type InputMsg, type ServerMessage, type StatsMsg,
 } from "@upperworld/shared";
 import { Sound } from "./audio.ts";
@@ -83,6 +83,7 @@ settingsButton.innerHTML = uiIcon("gear");
 settingsButton.onclick = () => settingsWindow.toggle();
 // G: the building of yours nearest the cursor. The server checks reach and ownership.
 input.onDemolish = () => {
+  if (RULES.hurtOwnBuildings) return;
   const [wx, wy] = renderer.screenToWorld(input.mouseX, input.mouseY);
   let best = -1, bestD = 120;
   for (const s of state.statics.values()) {
@@ -327,7 +328,7 @@ function showHints(prev: StatsMsg, next: StatsMsg): void {
 }
 bus.on("staticHit", ({ target }) => {
   // Somebody is breaking your base: the moment to learn that your own hits repair it.
-  if (target.ownerId === state.myId && target.hpPercent < 70) {
+  if (!RULES.hurtOwnBuildings && target.ownerId === state.myId && target.hpPercent < 70) {
     hints.show("repair");
     hints.show("demolish");
   }

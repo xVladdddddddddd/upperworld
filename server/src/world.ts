@@ -1706,7 +1706,7 @@ export class World {
   /** G: take down your own building and get part of its cost back. */
   private demolish(p: Player, id: number): void {
     const s = this.structures.get(id);
-    if (!RULES.demolish.reach || !s || s.ownerId !== p.id) return;
+    if (RULES.hurtOwnBuildings || !RULES.demolish.reach || !s || s.ownerId !== p.id) return;
     const o = anchor(s, p.x, p.y);
     if (Math.hypot(o.x - p.x, o.y - p.y) - s.radius - PLAYER_RADIUS > RULES.demolish.reach) return this.notice(p, "Too far away to demolish");
     // Not a way out of a raid: a damaged building returns less.
@@ -2162,9 +2162,9 @@ export class World {
       this.addXp(by, s.maxHp * RULES.raid.xpPerHp);
     }
     const owner = this.connectionById(s.ownerId);
-    if (owner?.player && !owner.headless && this.tickNo - owner.lastBrokenTick >= BROKEN_NOTICE_TICKS) {
+    if (owner?.player && by !== owner.player && !owner.headless && this.tickNo - owner.lastBrokenTick >= BROKEN_NOTICE_TICKS) {
       owner.lastBrokenTick = this.tickNo;
-      this.notice(owner.player, `${byOther ? by.name : "Something"} broke your ${s.def.name.toLowerCase()}`);
+      this.notice(owner.player, `${by?.name ?? "Something"} broke your ${s.def.name.toLowerCase()}`);
     }
   }
 

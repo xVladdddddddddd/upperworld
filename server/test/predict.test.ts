@@ -4,13 +4,13 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  Button, DT_MS, HELD_SECONDARY, HELD_WEAPON, HatId, INTERP_DELAY_MS, ItemId, MAP_SIZE, Move, PLAYER_SPEED, ROADS, RIVER_Y, ServerMsg, WeaponId,
+  Button, DT_MS, PLAYER_RADIUS, ResourceKind, HELD_SECONDARY, HELD_WEAPON, HatId, INTERP_DELAY_MS, ItemId, MAP_SIZE, Move, PLAYER_SPEED, ROADS, RIVER_Y, ServerMsg, WeaponId,
   ClassId, roadCenter, type InputMsg, type ItemIdT, type ServerMessage, type StatsMsg,
 } from "@upperworld/shared";
 import { Predictor, type PredictView } from "../../client/src/predict.ts";
 import { Structure, type SegmentEnds } from "../src/entities.ts";
 import { World } from "../src/world.ts";
-import { clearSpot, connect } from "./helpers.ts";
+import { clearSpot, connect, withRule } from "./helpers.ts";
 
 /** Not a divisor of 50 ms, so frames and ticks drift past each other as they do in a real browser. */
 const FRAME = 1000 / 58.7;
@@ -188,6 +188,25 @@ describe("prediction", () => {
     expect(r.maxShake).toBeLessThan(0.8);
   });
 
+  it("does not shake against a tree on a fast line, where the server's answer comes before our own step", () => {
+    for (const oneWay of [0.3, 3, 12]) {
+      const s = setup(oneWay);
+      const tree = s.world.resources.find((r) => r.kind === ResourceKind.Tree && s.world.resources.every((o) => o === r || Math.hypot(o.x - r.x, o.y - r.y) > 300))!;
+      s.put(tree.x - 150, tree.y + 40);
+      s.rest();
+      // Push into it, slide around it and walk on; count how often the picture jerks back.
+      let x = s.pred.x, y = s.pred.y, dx = 0, dy = 0, jerks = 0;
+      s.play(6000, (t) => {
+        const nx = s.pred.x - x, ny = s.pred.y - y;
+        if (nx * dx + ny * dy < -0.5) jerks++;
+        [x, y, dx, dy] = [s.pred.x, s.pred.y, nx, ny];
+        return { move: Move.Right | (Math.floor(t / 700) % 2 ? Move.Down : Move.Up), aim: 0, buttons: 0 };
+      });
+      expect(s.p.x, "slid past the tree").toBeGreaterThan(tree.x);
+      expect(jerks, `${oneWay} ms`).toBeLessThan(5); // before the fix: 55 and 120
+    }
+  });
+
   it("stops at walls and wall segments like the server does", () => {
     const s = setup(50);
     const [x, y] = clearSpot(s.world);
@@ -202,21 +221,25 @@ describe("prediction", () => {
     }
   });
 
-  it("dashes at once, and a teleport shows at once", () => {
-    const s = setup(50);
-    const [x, y] = clearSpot(s.world);
-    s.put(x, y);
-    s.p.cls = ClassId.Samurai;
-    s.p.age = 9;
-    s.p.statsDirty = s.p.abilityDirty = true;
-    s.rest();
-    expect(s.view.ability.id).toBeGreaterThan(0);
-    const r = s.play(1500, (t) => ({ move: 0, aim: 0, buttons: t < 100 ? Button.Ability : 0 }));
-    expect(s.p.x - x).toBeGreaterThan(250);
-    expect(r.maxError).toBeLessThan(4);
-    s.put(x - 2000, y);
-    s.play(400, () => ({ move: 0, aim: 0, buttons: 0 }));
-    expect(Math.abs(s.pred.x - s.p.x)).toBeLessThan(3);
+  describe("with abilities switched on", () => {
+    withRule("abilities", true);
+
+    it("dashes at once, and a teleport shows at once", () => {
+      const s = setup(50);
+      const [x, y] = clearSpot(s.world);
+      s.put(x, y);
+      s.p.cls = ClassId.Samurai;
+      s.p.age = 9;
+      s.p.statsDirty = s.p.abilityDirty = true;
+      s.rest();
+      expect(s.view.ability.id).toBeGreaterThan(0);
+      const r = s.play(1500, (t) => ({ move: 0, aim: 0, buttons: t < 100 ? Button.Ability : 0 }));
+      expect(s.p.x - x).toBeGreaterThan(250);
+      expect(r.maxError).toBeLessThan(4);
+      s.put(x - 2000, y);
+      s.play(400, () => ({ move: 0, aim: 0, buttons: 0 }));
+      expect(Math.abs(s.pred.x - s.p.x)).toBeLessThan(3);
+    });
   });
 
   it("knows what slows you: a hat, a bow, a knock ends in the right place", () => {

@@ -124,10 +124,7 @@ export class Predictor {
     const t = (v.renderTime() + this.lead) / DT_MS;
     if (t - this.tick > MAX_CATCH_UP) return this.reset();
     // Ticks that passed since the last frame saw the keys of the last frame; the new ones are only being sent now.
-    while (this.tick + 1 <= t) {
-      this.tick++;
-      this.step(this.sent, now);
-    }
+    while (this.tick + 1 <= t) this.stepNow();
     this.sent = input;
     // A tap shorter than a tick still counts, as on the server.
     const ability = (input.buttons & Button.Ability) !== 0;
@@ -168,7 +165,10 @@ export class Predictor {
       return;
     }
 
-    // Compare with what we guessed for that tick. No guess (we were behind): the server is right.
+    // On a fast line (or your own PC) the answer can arrive before we took that step. Take it now: jumping there
+    // instead would keep blending along the step before, which shakes you back and forth against a tree.
+    if (tick - this.tick <= MAX_CATCH_UP) while (this.tick < tick) this.stepNow();
+    // Compare with what we guessed for that tick. No guess (we were far behind): the server is right.
     const i = tick % HISTORY;
     const known = this.histTick[i] === tick;
     if (!known && tick > this.tick) this.tick = tick;
@@ -193,6 +193,11 @@ export class Predictor {
       this.offsetX -= ex;
       this.offsetY -= ey;
     }
+  }
+
+  private stepNow(): void {
+    this.tick++;
+    this.step(this.sent, this.lastFrame);
   }
 
   private remember(): void {

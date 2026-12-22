@@ -8,7 +8,7 @@ import {
 } from "@upperworld/shared";
 import { chooseUpgrade } from "../src/progression.ts";
 import { World } from "../src/world.ts";
-import { clearSpot, connect, type TestClient } from "./helpers.ts";
+import { clearSpot, connect, withRule, type TestClient } from "./helpers.ts";
 
 const run = (world: World, ticks: number) => {
   for (let i = 0; i < ticks; i++) world.tick();
@@ -67,7 +67,9 @@ describe("perks", () => {
   });
 });
 
-describe("abilities", () => {
+describe("abilities, when switched on", () => {
+  withRule("abilities", true);
+
   it("need a class, then go on cooldown", () => {
     const { world, clients: [c] } = row(["a"]);
     press(world, c, Button.Ability);
@@ -280,7 +282,29 @@ describe("no easy farming", () => {
   });
 });
 
-describe("your own buildings", () => {
+describe("your own buildings, moomoo's way", () => {
+  it("break when you or your tribe hit them, for nothing, and G does nothing", () => {
+    const { world, clients: [c] } = row(["owner"]);
+    const wall = build(world, c, ItemId.WoodWall);
+    c.conn.pendingDemolish = wall.id;
+    run(world, 1);
+    expect(world.structures.has(wall.id)).toBe(true);
+    const wood = c.player.materials[Material.Wood];
+    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+    run(world, 10);
+    expect(wall.hp).toBeLessThan(wall.maxHp);
+    wall.hp = 1;
+    run(world, 10);
+    expect(world.structures.has(wall.id)).toBe(false);
+    expect(c.player.materials[Material.Wood]).toBe(wood);
+    // You know you broke it: no "somebody broke your wall".
+    expect(notices(c)).toEqual([]);
+  });
+});
+
+describe("your own buildings, when swings repair them", () => {
+  withRule("hurtOwnBuildings", false);
+
   it("your swing repairs them for a little of their cost instead of breaking them", () => {
     const { world, clients: [c] } = row(["owner"]);
     const wall = build(world, c, ItemId.WoodWall);
