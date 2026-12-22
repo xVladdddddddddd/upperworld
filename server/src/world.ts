@@ -5,7 +5,7 @@
 
 import {
   ABILITIES, ARENAS, EffectKind, FeedKind, GOALS, HIDE_AFTER_MS, MapFeature, MarkKind, NIGHT_AGGRO_MULT, NIGHT_XP_MULT, PLACE_PROBLEM_TEXT, RULES, STAR,
-  canMount, darkness, encodeAbility, encodeEffect, encodeFeed, encodeGoal, encodeMark, encodePong, terrain, xpForAge, type GoalKind,
+  canMount, darkness, encodeAbility, encodeEffect, encodeFeed, encodeGoal, encodeMark, encodePong, terrain, sweepMove, DASH_DEPTH, xpForAge, type GoalKind,
   ANIMALS, ARENA_ENABLED, Behavior, BossAction, BinaryWriter, SKINS, Biome, Button, CLASSES, DT, DT_MS, GROUP_LIMITS, GROUP_NAMES, HELD_SECONDARY, HELD_WEAPON,
   ITEMS, MAP_SIZE, MATERIAL_NAMES, MAX_NAME_LENGTH, MELEE_ARC, Material, Move, NO_STATIC, PLAYER_ACCEL,
   PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, ProjectileKind, RESOURCES, RIVER_BOTTOM,
@@ -148,6 +148,10 @@ export class World {
   /** What abilities.ts may ask of the world. */
   private readonly abilityWorld: AbilityWorld;
   private readonly ground = { speed: 1, push: 0 };
+  private readonly terrainFlags: { roads: boolean; cold: boolean; water: boolean; wade: boolean; platform: boolean };
+  /** The player dashBlocked() is about (one closure for the whole server instead of one per dash and tick). */
+  private mover: Player | null = null;
+  private readonly dashBlocked = (x: number, y: number): boolean => this.deepInSolid(this.mover!, x, y);
   private readonly deadAnimals: Animal[] = [];
   private readonly visibleAnimals: Animal[] = [];
   /** What animals.ts may ask of the world. */
@@ -192,6 +196,7 @@ export class World {
     this.hasArena = ARENA_ENABLED && !map;
     this.map = map ?? null;
     this.roads = RULES.roads && !map;
+    this.terrainFlags = { roads: this.roads, cold: false, water: false, wade: false, platform: false };
     this.resources = map ? mapResources(map, seed) : generateResources(seed);
     for (const r of this.resources) {
       this.statics[r.id] = r;
@@ -312,6 +317,9 @@ export class World {
         },
         onLand: (x, y, margin) => this.onLand(x, y, margin),
         isFree: (x, y, r) => !this.overlapsSolid(x, y, r),
+        roads: this.roads,
+        arenas: animals && this.hasArena,
+        star: () => this.stars?.star ?? null,
       }, bots, createRng(bots.seed ?? seed ^ 0xb075));
     }
   }
@@ -518,6 +526,7 @@ export class World {
   private damageAnimal(a: Animal, amount: number, source: Player | null, fromX: number, fromY: number): void {
     if (a.hp <= 0) return;
     const def = ANIMALS[a.kind];
+    if (source && def.title) source.protectedUntil = 0; // no untouchable boss fights
     if (source && def.title) a.damageBy.set(source.id, (a.damageBy.get(source.id) ?? 0) + Math.min(amount, a.hp));
     a.hp -= amount;
     this.sendDamageTextAt(a.x, a.y - def.radius, amount);
@@ -1023,6 +1032,7 @@ export class World {
       }
       if (!p) {
         conn.pendingDemolish = null;
+        conn.tapped = 0;
         conn.pendingSelect = conn.pendingUpgrade = conn.pendingSegment = conn.pendingChat = null;
         conn.pendingLead = false;
         conn.pendingChest.length = 0;
@@ -1035,7 +1045,10 @@ export class World {
       p.flags = 0;
       p.move = conn.input.move;
       p.angle = conn.input.aim;
-      p.attacking = (conn.input.buttons & Button.Attack) !== 0;
+      // A tap shorter than a tick still counts.
+      const buttons = conn.input.buttons | conn.tapped;
+      conn.tapped = 0;
+      p.attacking = (buttons & Button.Attack) !== 0;
       p.autoAttack = (conn.input.buttons & Button.AutoAttack) !== 0;
       if (conn.pendingSelect !== null) {
         this.select(p, conn.pendingSelect);
@@ -1048,7 +1061,7 @@ export class World {
         if (p.cls !== cls) this.goal(p, "class", p.cls);
         if (p.mods !== perks) this.goal(p, "perk");
       }
-      const ability = (conn.input.buttons & Button.Ability) !== 0;
+      const ability = (buttons & Button.Ability) !== 0;
       if (ability && !p.abilityHeld && useAbility(p, this.abilityWorld)) this.goal(p, "ability");
       p.abilityHeld = ability;
       if (conn.pendingDemolish !== null) {
@@ -1187,6 +1200,20 @@ export class World {
     });
   }
 
+  /** Would `p` standing at (x, y) be more than DASH_DEPTH inside something solid to them? */
+  private deepInSolid(p: Player, x: number, y: number): boolean {
+    const r = PLAYER_RADIUS - DASH_DEPTH;
+    this.nearby.length = 0;
+    this.staticGrid.query(x - r, y - r, x + r, y + r, this.nearby);
+    for (const id of this.nearby) {
+      const s = this.statics[id]!;
+      if (s.radius === 0 || (s instanceof Structure && s.def.segment === SegmentKind.Door && this.isAlly(s.ownerId, p))) continue;
+      const o = anchor(s, x, y);
+      if ((o.x - x) ** 2 + (o.y - y) ** 2 < (s.radius + r) ** 2) return true;
+    }
+    return false;
+  }
+
   /** Phase 2: integrate velocity from input and biome. */
   private movePlayers(): void {
     for (const p of this.players.values()) {
@@ -1211,14 +1238,13 @@ export class World {
       if (this.tickNo < p.smokeUntil) speed *= abilityOf(p).smoke?.speedMult ?? 1;
       // Drawing a bow slows you down.
       if (p.held === HELD_SECONDARY && p.reloadSecondary > 0) speed *= WEAPONS[p.secondary].reloadMoveMult;
-      terrain(p.x, p.y, {
-        roads: this.roads,
-        cold: !!hat.coldImmune || p.mods.pathfinder || (biomeAt(p.y) === Biome.Snow && this.settlements.isWarm(p)),
-        water: !!hat.waterImmune,
-        wade: p.mods.pathfinder,
-        // Platforms in the river work as bridges: no slowdown and no current.
-        platform: PLATFORM_BRIDGES && this.tickNo - p.platformTick <= 1,
-      }, this.ground);
+      const f = this.terrainFlags;
+      f.cold = !!hat.coldImmune || p.mods.pathfinder || (biomeAt(p.y) === Biome.Snow && this.settlements.isWarm(p));
+      f.water = !!hat.waterImmune;
+      f.wade = p.mods.pathfinder;
+      // Platforms in the river work as bridges: no slowdown and no current.
+      f.platform = PLATFORM_BRIDGES && this.tickNo - p.platformTick <= 1;
+      terrain(p.x, p.y, f, this.ground);
       speed *= this.ground.speed;
 
       // Ease toward the target velocity instead of snapping to it; this gives
@@ -1228,8 +1254,8 @@ export class World {
       if (p.trappedBy) p.vx = p.vy = p.boostX = p.boostY = 0;
 
       const ox = p.x, oy = p.y;
-      p.x += (p.vx + p.boostX) * DT;
-      p.y += (p.vy + p.boostY) * DT;
+      this.mover = p;
+      sweepMove(p.x, p.y, (p.vx + p.boostX) * DT, (p.vy + p.boostY) * DT, this.dashBlocked, p);
       p.boostX *= BOOST_DECAY;
       p.boostY *= BOOST_DECAY;
       if (!p.trappedBy) p.x += this.ground.push * DT;
@@ -1536,7 +1562,7 @@ export class World {
     // Turret Gear: the same thing on somebody's head.
     for (const p of this.players.values()) {
       const t = HATS[p.hat].turret;
-      if (!t || p.hp <= 0) continue;
+      if (!t || p.hp <= 0 || this.tickNo < p.protectedUntil) continue;
       if (p.hatReload > 0) {
         p.hatReload--;
         continue;
@@ -2080,6 +2106,7 @@ export class World {
         q.vx += Math.cos(toTarget) * w.knockback * TICK_RATE * 0.5;
         q.vy += Math.sin(toTarget) * w.knockback * TICK_RATE * 0.5;
       }
+      p.protectedUntil = 0; // attacking ends your own protection
       const hit = dmg * (hat.meleeDamageMult ?? 1) * ambush;
       const dealt = this.damage(q, hit, p.name, p);
       // Moomoo's ruby weapons make the target bleed; it reuses the poison timer.
@@ -2123,7 +2150,6 @@ export class World {
       target.lastAttackerId = source.id;
       target.lastAttackedTick = this.tickNo;
       target.attackers.set(source.id, this.tickNo);
-      source.protectedUntil = 0;
     }
     target.hp -= amount;
     target.lastHitBy = sourceName;
@@ -2146,8 +2172,11 @@ export class World {
   private payKill(killer: Player, victim: Player): void {
     const k = RULES.kill;
     killer.kills++;
-    killer.streak++;
-    const weak = victim.age < killer.age * k.weakBelow ? k.weakMult : 1;
+    // Newcomers, and the same person over and over (a friend standing still), are worth little.
+    const again = this.tickNo - (killer.victims.get(victim.id) ?? -Infinity) < k.repeatSeconds * TICK_RATE;
+    killer.victims.set(victim.id, this.tickNo);
+    const weak = again || victim.age < killer.age * k.weakBelow ? k.weakMult : 1;
+    if (weak === 1) killer.streak++;
     const xp = (k.xpBase + k.xpPerAge * victim.age) * weak;
     this.addXp(killer, xp);
     // Thief Gear takes a bigger share of the victim's gold.
@@ -2167,7 +2196,7 @@ export class World {
     if (killer.npc || victim.npc) return;
     this.feed(FeedKind.Kill, `${killer.name} defeated ${victim.name}`);
     if (bounty >= k.bountyPerKill * 3) this.feed(FeedKind.Streak, `${killer.name} ended ${victim.name}'s streak of ${victim.streak} (+${bounty} gold)`);
-    if (RULES.streaks.includes(killer.streak)) this.feed(FeedKind.Streak, `${killer.name} is on a streak of ${killer.streak}`);
+    if (weak === 1 && RULES.streaks.includes(killer.streak)) this.feed(FeedKind.Streak, `${killer.name} is on a streak of ${killer.streak}`);
   }
 
   /** Breaking someone's building gives back part of its cost, some XP, and tells the owner who did it. */

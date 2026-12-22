@@ -33,3 +33,29 @@ export function terrain(x: number, y: number, f: TerrainFlags, out: { speed: num
   if (biome === Biome.Snow && !f.cold) out.speed = SNOW_SPEED_MULT;
   if (f.roads && onRoad(x, y)) out.speed *= ROAD_SPEED_MULT;
 }
+
+/** Longer moves than this in one tick (dashes, boost pads) are checked in pieces. */
+const SAFE_STEP = 30;
+/** A dash stops once it is this deep into something solid; the normal push-out does the rest. */
+export const DASH_DEPTH = 8;
+
+/**
+ * Moves (x, y) by (dx, dy) without jumping over thin walls: a dash covers more
+ * ground per tick than a wall segment is thick. `blocked` says whether a player
+ * standing there would be more than DASH_DEPTH inside something solid.
+ */
+export function sweepMove(x: number, y: number, dx: number, dy: number, blocked: (x: number, y: number) => boolean, out: { x: number; y: number }): void {
+  const n = Math.ceil(Math.hypot(dx, dy) / SAFE_STEP);
+  if (n <= 1) {
+    out.x = x + dx;
+    out.y = y + dy;
+    return;
+  }
+  for (let i = 0; i < n; i++) {
+    x += dx / n;
+    y += dy / n;
+    if (blocked(x, y)) break;
+  }
+  out.x = x;
+  out.y = y;
+}

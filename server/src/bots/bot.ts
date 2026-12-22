@@ -16,15 +16,17 @@
 
 import {
   ANIMALS, Behavior, Biome, Button, CLASSES, DESERT_START, GROUP_LIMITS, HATS, HELD_SECONDARY, HELD_WEAPON,
-  HatAction, ITEMS, ItemGroup, MAP_SIZE, MAX_CHAT_LENGTH, Material, NO_WEAPON, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM,
+  HatAction, ITEMS, ItemGroup, MAP_SIZE, RULES, MAX_CHAT_LENGTH, Material, NO_WEAPON, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM,
   RIVER_TOP, SKINS, SNOW_END, TICK_RATE, TribeAction, WEAPONS, WeaponId, biomeAt, nextSkin,
-  type ItemIdT, type Point,
+  isPerkCard, type ItemIdT, type Point,
 } from "@upperworld/shared";
 import type { Connection } from "../connection.ts";
 import type { Animal, Player, Resource, Structure } from "../entities.ts";
 import { upgradeOptions } from "../progression.ts";
 import type { Tribes } from "../tribes.ts";
+import { abilityOf } from "../abilities.ts";
 import { Walker } from "../walker.ts";
+import { Route } from "./route.ts";
 import { BASE_RADIUS, baseLayout, type Role, type Slot } from "./roles.ts";
 
 /** What a bot may ask of the World. */
@@ -43,6 +45,11 @@ export interface BotWorld {
   onLand(x: number, y: number, margin: number): boolean;
   /** Nothing solid within r of (x, y). */
   isFree(x: number, y: number, r: number): boolean;
+  /** This map has roads and bridges, and boss arenas. */
+  readonly roads: boolean;
+  readonly arenas: boolean;
+  /** The fallen star, while there is one: everybody has it on their map. */
+  star(): Animal | null;
 }
 
 /** What a bot may ask of the other bots (population.ts). */
@@ -59,6 +66,8 @@ const SIGHT = 1000;
 const GRUDGE_TICKS = 4 * TICK_RATE;
 /** Close enough to a spot to count as there. */
 const ARRIVE = 22;
+/** Hunters leave anyone younger than this alone, unless they started it. */
+const FAIR_GAME_AGE = 4;
 /** A fight is dropped when the target gets this far away. */
 const GIVE_UP = 1400;
 
@@ -69,12 +78,14 @@ type Goal =
   | { kind: "idle"; at: Point; until: number }
   | { kind: "hunt"; animal: number; until: number }
   | { kind: "raid"; owner: number; target: Structure | null; until: number }
-  | { kind: "forge"; anvil: Structure; until: number };
+  | { kind: "forge"; anvil: Structure; until: number }
+  | { kind: "repair"; target: Structure; until: number };
 
 export class Bot {
   /** The player body the brain last set up; a new one means we respawned. */
   private body: Player | null = null;
   private readonly walker: Walker;
+  private readonly route: Route;
   private goal: Goal | null = null;
   private nextThink = 0;
 
@@ -127,6 +138,7 @@ export class Bot {
     private readonly rand: () => number,
   ) {
     this.walker = new Walker(rand);
+    this.route = new Route(w.roads, w.arenas);
     this.classPath = role.classPathIds[Math.floor(rand() * role.classPathIds.length)];
     this.lastChatTick = w.tickNo;
   }
@@ -170,7 +182,7 @@ export class Bot {
     // A click (eat, place) needs the button released in between, like a real mouse.
     if (this.clickItem !== null && !this.clickedLastTick) {
       if (p.held !== this.clickItem) c.pendingSelect = this.clickItem;
-      buttons = Button.Attack;
+      buttons = Button.Attack | (this.buttons & Button.Ability);
       this.clickedLastTick = true;
     } else {
       this.clickedLastTick = false;
@@ -199,6 +211,7 @@ export class Bot {
     this.targetId = this.animalId = 0;
     this.kills = 0;
     this.walker.reset();
+    this.route.reset();
     // Dying keeps your buildings; if they are all gone, look for a new spot later.
     if (this.base && (this.w.ownedBy(this.conn.id)?.size ?? 0) === 0) this.forgetBase();
   }
@@ -239,7 +252,13 @@ export class Bot {
       const path = this.classPath.indexOf(card);
       if (path >= 0) return path;
       const fav = this.role.cardIds.indexOf(card);
-      return fav >= 0 ? 100 + fav : 1000 + this.rand();
+      if (fav >= 0) return 100 + fav;
+      // Perks: the role's favourites, though not everybody agrees on the exact order.
+      if (isPerkCard(card)) {
+        const like = this.role.perkIds.indexOf(card);
+        return 200 + (like >= 0 ? like : 20) + this.rand() * 5;
+      }
+      return 1000 + this.rand();
     };
     this.conn.pendingUpgrade = options.reduce((a, b) => (score(b) < score(a) ? b : a));
     // New cards can unlock base pieces that were out of reach.
@@ -276,7 +295,9 @@ export class Bot {
     const t = this.w.players.get(this.targetId);
     if (t) {
       const close = Math.hypot(t.x - p.x, t.y - p.y) < 220 && p.held === HELD_WEAPON;
-      const hat = close && p.hp > p.maxHp * 0.5 ? first("Bull Helmet", "Samurai Armor", "Soldier Helmet") : first("Soldier Helmet", "Spike Gear", "Samurai Armor");
+      const bow = p.held === HELD_SECONDARY;
+      const hat = close && p.hp > p.maxHp * 0.5 ? first("Bull Helmet", "Bloodthirster", "Dark Knight", "Samurai Armor", "Soldier Helmet")
+        : bow ? first("Marksman Cap", "Soldier Helmet") : first("Soldier Helmet", "Spike Gear", "Samurai Armor");
       if (hat >= 0) return hat;
     }
     const g = this.goal;
@@ -362,6 +383,7 @@ export class Bot {
     }
     if (!g || this.w.tickNo > g.until || this.goalDone(p, g) || this.walker.sidesteps > 6) {
       this.walker.reset();
+      this.route.reset();
       this.goal = this.nextGoal(p);
     } else if (this.wantsRaid(p) && g.kind !== "raid" && this.w.tickNo % (2 * TICK_RATE) < 9 && this.rand() < 0.3) {
       // A raider walking past somebody's base can't resist.
@@ -373,8 +395,10 @@ export class Bot {
   /** Who to fight, if anyone. */
   private pickTarget(p: Player): Player | null {
     const w = this.w;
-    const valid = (q: Player | undefined): q is Player => !!q && q.hp > 0 && q !== p && !w.allied(p.id, q.id);
     const dist = (q: Player) => Math.hypot(q.x - p.x, q.y - p.y);
+    // A bot loses sight of hidden players like anyone else, and doesn't waste time on protected ones.
+    const valid = (q: Player | undefined): q is Player => !!q && q.hp > 0 && q !== p && !w.allied(p.id, q.id)
+      && w.tickNo >= q.protectedUntil && (!q.seenWithin || dist(q) < q.seenWithin);
 
     const cur = w.players.get(this.targetId);
     if (valid(cur) && dist(cur) < GIVE_UP && w.tickNo - this.fightStart < 60 * TICK_RATE) return cur;
@@ -395,7 +419,7 @@ export class Bot {
     if (this.base && Math.hypot(this.base[0] - p.x, this.base[1] - p.y) < 900 && this.role.name !== "wanderer") {
       const r = BASE_RADIUS[this.role.base] + 120;
       for (const q of w.players.values()) {
-        if (valid(q) && Math.hypot(q.x - this.base[0], q.y - this.base[1]) < r && q.age >= 3) return q;
+        if (valid(q) && Math.hypot(q.x - this.base[0], q.y - this.base[1]) < r && q.age >= FAIR_GAME_AGE) return q;
       }
     }
     // Hunters look for a fight once they have a real weapon and feel healthy.
@@ -403,7 +427,8 @@ export class Bot {
       let best: Player | null = null;
       let bestD = 700 + this.skill * 400;
       for (const q of w.players.values()) {
-        if (!valid(q)) continue;
+        // Killing someone much younger pays next to nothing (RULES.kill), so nobody bothers.
+        if (!valid(q) || q.age < FAIR_GAME_AGE || q.age < p.age * RULES.kill.weakBelow) continue;
         const d = dist(q);
         if (d < bestD) { best = q; bestD = d; }
       }
@@ -454,6 +479,7 @@ export class Bot {
         const next = nextSkin(p.skins[p.primary]);
         return next === null || p.materials[SKINS[next].material] < SKINS[next].cost || !this.w.ownedBy(this.conn.id)?.has(g.anvil);
       }
+      case "repair": return g.target.hp >= g.target.maxHp || !this.w.ownedBy(g.target.ownerId)?.has(g.target) || !this.canRepair(p, g.target);
       case "idle": return false;
     }
   }
@@ -478,6 +504,16 @@ export class Bot {
     // Arrows cost wood: archers keep some.
     if (p.secondary !== NO_WEAPON && p.materials[Material.Wood] < 40) {
       return { kind: "gather", material: Material.Wood, want: 150, node: null, until: sec(40) };
+    }
+
+    // Somebody was here while we were out: fix what is left.
+    const broken = this.damagedBuilding(p);
+    if (broken) return { kind: "repair", target: broken, until: sec(25) };
+
+    // A fallen star is worth a detour, for those who can take a share of it.
+    const star = this.w.star();
+    if (star && p.age >= 6 && Math.hypot(star.x - p.x, star.y - p.y) < 1500 + p.age * 250 && this.rand() < (role.fights === "hunt" ? 0.7 : 0.35)) {
+      return { kind: "hunt", animal: star.id, until: sec(90) };
     }
 
     // The base.
@@ -528,6 +564,15 @@ export class Bot {
   private pastime(p: Player, sec: (s: number) => number): Goal {
     const r = this.rand();
     const role = this.role.name;
+    // Veterans try a boss now and then. It often goes badly.
+    if (this.w.arenas && p.age >= 16 && p.materials[Material.Food] >= 60 && r < (this.role.fights === "hunt" ? 0.12 : 0.04)) {
+      let boss: Animal | null = null, bestD = 7000;
+      for (const a of this.w.animals.values()) {
+        const d = Math.hypot(a.x - p.x, a.y - p.y);
+        if (a.arenaSlot >= 0 && d < bestD) { boss = a; bestD = d; }
+      }
+      if (boss) return { kind: "hunt", animal: boss.id, until: sec(150) };
+    }
     // Hunters and wanderers roam; hunters find their fights on the way.
     if ((role === "pvp" || role === "raider") && r < 0.45) return { kind: "roam", to: this.randomSpot(p, 1800), until: sec(35) };
     if (role === "wanderer" && r < 0.35) return { kind: "roam", to: this.randomSpot(p, 1500), until: sec(30) };
@@ -572,6 +617,7 @@ export class Bot {
       }
       case "raid": return this.doRaid(p, g);
       case "forge": return this.hitThing(p, g.anvil.x, g.anvil.y, g.anvil.radius);
+      case "repair": return this.hitThing(p, g.target.x, g.target.y, g.target.radius);
     }
   }
 
@@ -583,6 +629,7 @@ export class Bot {
       const home = this.base && Math.hypot(this.base[0] - t.x, this.base[1] - t.y) > 300 ? this.base : null;
       const to: Point = home ?? [p.x - dx / d * 600, p.y - dy / d * 600];
       this.walk(p, to);
+      this.useAbility(p, t, d, false);
       return;
     }
     // A bow needs wood (and sometimes iron) for every shot.
@@ -616,6 +663,7 @@ export class Bot {
     }
     this.move = this.walker.steer(p, gx, gy, 18);
     if (d < reach + 25) this.buttons |= Button.AutoAttack;
+    this.useAbility(p, t, d, useBow);
 
     // Moomoo's spike trick: drop spikes (or a trap) next to someone you are fighting.
     if (this.role.fights === "hunt" && this.skill > 0.35 && d < 170 && this.w.tickNo - this.lastSpikeTick > 30) {
@@ -627,13 +675,34 @@ export class Bot {
     }
   }
 
+  /** Presses R when the class ability would help right now; better players see the moment more often. */
+  private useAbility(p: Player, t: Player, d: number, useBow: boolean): void {
+    if (this.w.tickNo < p.abilityReady || p.trappedBy || this.rand() > 0.05 + this.skill * 0.15) return;
+    const a = abilityOf(p);
+    const press =
+      a.slam ? d < a.slam.radius && !this.fleeing :
+      a.volley ? !this.fleeing && p.held === HELD_SECONDARY && d < 500 :
+      a.smoke ? this.fleeing || (d < 350 && !useBow) :
+      a.dash?.toward === "move" ? this.move !== 0 && (this.fleeing || (d < 200 && useBow)) :
+      // Lunge and dash strike go where you look: into the enemy, or (looking ahead while running) away.
+      a.dash ? this.fleeing || (d > 110 && d < 300) :
+      false;
+    if (press) this.buttons |= Button.Ability;
+  }
+
   private fightAnimal(p: Player, a: Animal): void {
     const r = ANIMALS[a.kind].radius;
     const d = Math.hypot(a.x - p.x, a.y - p.y);
     this.select = HELD_WEAPON;
     this.aim = Math.atan2(a.y - p.y, a.x - p.x);
     const reach = PLAYER_RADIUS + WEAPONS[p.primary].range + r;
-    if (d > reach - 15) this.move = this.walker.steer(p, a.x, a.y, 10);
+    if (d > 600) return void this.walk(p, [a.x, a.y]);
+    // Bosses hit hard: step back out until food has done its work.
+    if (ANIMALS[a.kind].damage && ANIMALS[a.kind].title && p.hp < p.maxHp * 0.45) {
+      this.move = this.walker.steer(p, p.x * 2 - a.x, p.y * 2 - a.y, 10);
+      return;
+    }
+    if (d > reach - 15) this.steer(p, a.x, a.y, 10);
     if (d < reach + 10) this.buttons |= Button.AutoAttack;
   }
 
@@ -666,9 +735,18 @@ export class Bot {
     if (d - radius > reach * 0.75) {
       // Walk to a spot just outside it on our side, not into it.
       const back = (radius + PLAYER_RADIUS + 12) / d;
-      this.move = this.walker.steer(p, x - (x - p.x) * back, y - (y - p.y) * back, 8);
+      this.steer(p, x - (x - p.x) * back, y - (y - p.y) * back, 8);
     }
-    if (d - radius < reach) this.buttons |= Button.AutoAttack;
+    if (d - radius < reach && !this.wouldHitNewcomer(p)) this.buttons |= Button.AutoAttack;
+  }
+
+  /** Chopping a tree also hits whoever stands beside it. People stop for a newcomer. */
+  private wouldHitNewcomer(p: Player): boolean {
+    const reach = PLAYER_RADIUS * 2 + WEAPONS[p.primary].range;
+    for (const q of this.w.players.values()) {
+      if (q !== p && q.age < FAIR_GAME_AGE && q.id !== p.lastAttackerId && Math.hypot(q.x - p.x, q.y - p.y) < reach && !this.w.allied(p.id, q.id)) return true;
+    }
+    return false;
   }
 
   private doBuild(p: Player, g: Extract<Goal, { kind: "build" }>): void {
@@ -716,13 +794,16 @@ export class Bot {
 
   private doRaid(p: Player, g: Extract<Goal, { kind: "raid" }>): void {
     if (!g.target || !this.stillThere(g.target)) {
-      // The nearest of their buildings: break in from the outside.
+      // The nearest of their buildings, unless a softer one is almost as close: break in from the outside.
+      const w = WEAPONS[p.primary];
+      const dps = (w.damage * SKINS[p.skins[p.primary]].damageMult * w.buildingMult * p.mods.buildingDamage * 1000) / w.reloadMs;
       const mine = this.w.ownedBy(g.owner);
       let best: Structure | null = null;
       let bestD = Infinity;
       for (const s of mine ?? []) {
         if (!this.visibleTarget(s)) continue;
-        const d = Math.hypot(s.x - p.x, s.y - p.y);
+        // Ten seconds of chopping are worth a 100-step detour.
+        const d = Math.hypot(s.x - p.x, s.y - p.y) + (s.hp / dps) * 10;
         if (d < bestD) { best = s; bestD = d; }
       }
       g.target = best;
@@ -741,9 +822,15 @@ export class Bot {
   private walk(p: Player, to: Point, arrive = ARRIVE): boolean {
     const dx = to[0] - p.x, dy = to[1] - p.y;
     if (Math.hypot(dx, dy) < arrive) return true;
-    this.move = this.walker.steer(p, to[0], to[1], arrive * 0.5);
+    this.steer(p, to[0], to[1], arrive * 0.5);
     this.aim = Math.atan2(dy, dx);
     return false;
+  }
+
+  /** Keys toward a spot, by way of a bridge or an arena's door if it takes one. */
+  private steer(p: Player, x: number, y: number, dead: number): void {
+    const [nx, ny] = this.route.next(p.x, p.y, x, y, !!HATS[p.hat].waterImmune || p.mods.pathfinder);
+    this.move = this.walker.steer(p, nx, ny, dead);
   }
 
   /** A random reachable spot within `range`, kept out of the river and on land. */
@@ -820,13 +907,25 @@ export class Bot {
   }
 
   /**
-   * Not wedged in someone's spikes, and no building close enough that our
-   * swings would hit it too (moomoo lets you break your own windmill by accident).
+   * Not wedged in someone's spikes, and no stranger's building close enough
+   * that our swings would hit it too. Our own side's only get repaired.
    */
   private safeToGather(p: Player, r: Resource): boolean {
     const near: Structure[] = [];
     this.w.structuresNear(r.x, r.y, r.radius + 150, near);
-    return near.every((s) => !s.breakable || (s.def.colliderScale === 0 && !s.def.damage));
+    return near.every((s) => !s.breakable || (s.def.colliderScale === 0 && !s.def.damage) || (!RULES.hurtOwnBuildings && this.w.allied(s.ownerId, p.id)));
+  }
+
+  /** One of ours near us that lost a good part of its health, if a swing would fix it. */
+  private damagedBuilding(p: Player): Structure | null {
+    for (const s of this.w.ownedBy(this.conn.id) ?? []) {
+      if (s.breakable && !s.seg && s.hp < s.maxHp * 0.7 && Math.hypot(s.x - p.x, s.y - p.y) < 900 && this.canRepair(p, s)) return s;
+    }
+    return null;
+  }
+
+  private canRepair(p: Player, s: Structure): boolean {
+    return RULES.repair.perHit > 0 && s.def.cost.every((c) => p.materials[c.material] >= Math.ceil(c.amount * RULES.repair.costShare));
   }
 
   private nearestAnimal(p: Player, hostile: boolean): Animal | null {

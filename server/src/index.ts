@@ -172,6 +172,7 @@ wss.on("connection", (ws: WebSocket) => {
           break;
         case ClientMsg.Input:
           conn.input = msg;
+          conn.tapped |= msg.buttons;
           break;
         case ClientMsg.SelectItem:
           conn.pendingSelect = msg.item;

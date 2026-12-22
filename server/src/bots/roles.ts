@@ -6,7 +6,7 @@
 // Cards and hats are written by their in-game names and looked up once at
 // start-up, so a typo fails loudly instead of silently picking nothing.
 
-import { CLASS_CARDS, CLASS_CARD_BASE, HATS, ITEMS, ItemGroup, type Point } from "@upperworld/shared";
+import { CLASS_CARDS, CLASS_CARD_BASE, HATS, PERKS, PERK_CARD_BASE, ITEMS, ItemGroup, type Point } from "@upperworld/shared";
 
 /** The base a role builds; see baseLayout() below. */
 export type BaseKind = "none" | "camp" | "farm" | "fort" | "outpost";
@@ -24,6 +24,8 @@ export interface RoleDef {
   readonly classPaths: readonly (readonly string[])[];
   /** Building and food cards, best first. Names from items.ts; anything not listed is picked at random. */
   readonly cards: readonly string[];
+  /** Perks it likes, best first. Names from perks.ts; the rest come after them. */
+  readonly perks: readonly string[];
   /** Hats to buy, in order. Names from hats.ts. */
   readonly hats: readonly string[];
   readonly base: BaseKind;
@@ -52,7 +54,8 @@ export const ROLES: readonly RoleDef[] = [
     name: "wanderer", weight: 3, session: [6, 25],
     classPaths: [["Melee", "Normal bow", "Heavy Knight"], ["Archer", "Sword", "Scout"]],
     cards: ["Cookie", "Boost pad", "Faster windmill", "Cheese"],
-    hats: ["Winter Cap", "Cowboy Hat", "Flipper Hat"],
+    perks: ["Fleet", "Pathfinder", "Gatherer", "Gourmet", "Quick recovery"],
+    hats: ["Winter Cap", "Flipper Hat", "Soldier Helmet"],
     base: "camp", baseAge: 3, fights: "back", raidAge: 0, clan: false, foodReserve: 20,
     chat: { greet, idle: ["lol", "where is gold", "this game is fun", "anyone team?", "lag", "cows!!", "i found a cave lol"], kill: ["oops", "sorry", "lol"] },
   },
@@ -61,7 +64,8 @@ export const ROLES: readonly RoleDef[] = [
     name: "builder", weight: 2, session: [20, 60],
     classPaths: [["Melee", "Normal bow", "Heavy Knight", "Double axe"]],
     cards: ["Stone wall", "Pit trap", "Mine", "Faster windmill", "Castle wall", "Turret", "Power mill", "Spawn pad", "Spinning spikes", "Anvil"],
-    hats: ["Winter Cap", "Miners Helmet", "Soldier Helmet", "Windmill Hat", "Medic Gear"],
+    perks: ["Mason", "Defender", "Gatherer", "Miller", "Tough", "Quick recovery"],
+    hats: ["Winter Cap", "Soldier Helmet", "Miners Helmet", "Medic Gear", "Windmill Hat"],
     base: "fort", baseAge: 2, fights: "back", raidAge: 0, clan: false, foodReserve: 40,
     chat: { greet, idle: ["dont break my base", "nice base right", "need stone", "walls up"], kill: ["stay out", "my base"] },
   },
@@ -70,6 +74,7 @@ export const ROLES: readonly RoleDef[] = [
     name: "farmer", weight: 3, session: [20, 70],
     classPaths: [["Melee", "Normal bow", "Heavy Knight", "Double axe"], ["Melee", "Normal bow", "Samurai", "Katana"]],
     cards: ["Cookie", "Boost pad", "Faster windmill", "Turret", "Power mill", "Spawn pad", "Poison spikes", "Anvil"],
+    perks: ["Miller", "Gatherer", "Scholar", "Beast hunter", "Tough", "Defender"],
     hats: ["Winter Cap", "Miners Helmet", "Windmill Hat", "Soldier Helmet", "Medic Gear"],
     base: "farm", baseAge: 2, fights: "back", raidAge: 0, clan: true, foodReserve: 40,
     chat: { greet, idle: ["gold gold gold", "farming", "join us", "team?", "mills up", "rich lol"], kill: ["dont touch our mills", "gg"] },
@@ -79,7 +84,8 @@ export const ROLES: readonly RoleDef[] = [
     name: "raider", weight: 1, session: [15, 45],
     classPaths: [["Melee", "Normal bow", "Heavy Knight", "Double axe"], ["Melee", "Normal bow", "Samurai", "Katana"]],
     cards: ["Cookie", "Pit trap", "Greater spikes", "Cheese", "Power mill", "Spinning spikes", "Anvil"],
-    hats: ["Winter Cap", "Soldier Helmet", "Bull Helmet", "Booster Hat", "Tank Gear"],
+    perks: ["Wrecker", "Fleet", "Thick skin", "Tough", "Adept", "Gourmet"],
+    hats: ["Soldier Helmet", "Booster Hat", "Bull Helmet", "Tank Gear", "Thief Gear"],
     base: "outpost", baseAge: 4, fights: "hunt", raidAge: 8, clan: false, foodReserve: 60,
     chat: { greet: ["hi", "nice base"], idle: ["raid time", "whose base is this", "breaking stuff", "free loot"], kill: ["ez", "gg", "ez raid"] },
   },
@@ -88,7 +94,8 @@ export const ROLES: readonly RoleDef[] = [
     name: "pvp", weight: 2, session: [10, 40],
     classPaths: [["Melee", "Normal bow", "Samurai", "Katana"], ["Archer", "Sword", "Scout", "Poisonous bow"], ["Archer", "Sword", "Huntsman", "Crossbow", "Triple crossbow"]],
     cards: ["Cookie", "Pit trap", "Greater spikes", "Cheese", "Power mill", "Spinning spikes", "Anvil"],
-    hats: ["Soldier Helmet", "Bull Helmet", "Booster Hat", "Samurai Armor", "Spike Gear"],
+    perks: ["Finisher", "Thick skin", "Tough", "Fletcher", "Adept", "Fleet"],
+    hats: ["Soldier Helmet", "Booster Hat", "Bull Helmet", "Samurai Armor", "Dark Knight"],
     base: "outpost", baseAge: 3, fights: "hunt", raidAge: 0, clan: false, foodReserve: 60,
     chat: { greet: ["1v1?", "hi", "fight me"], idle: ["1v1 me", "who wants to fight", "bored", "anyone good here"], kill: ["ez", "gg", "too easy", "lol", "gg ez", "next"] },
   },
@@ -111,6 +118,8 @@ export const CLAN_TAGS = ["MOO", "GOLD", "XD", "PRO", "OP", "FARM", "GG", "KING"
 const cardId = (name: string): number => {
   const item = ITEMS.findIndex((i) => i.name === name && !i.settlement);
   if (item >= 0) return item;
+  const perk = PERKS.findIndex((p) => p.name === name);
+  if (perk >= 0) return PERK_CARD_BASE + perk;
   const cls = CLASS_CARDS.findIndex((c) => c.name === name);
   if (cls >= 0) return CLASS_CARD_BASE + cls;
   throw new Error(`bots/roles.ts: no card called "${name}"`);
@@ -125,6 +134,7 @@ const hatId = (name: string): number => {
 export interface Role extends RoleDef {
   readonly classPathIds: readonly (readonly number[])[];
   readonly cardIds: readonly number[];
+  readonly perkIds: readonly number[];
   readonly hatIds: readonly number[];
 }
 
@@ -132,6 +142,7 @@ export const ROLE_TABLE: readonly Role[] = ROLES.map((r) => ({
   ...r,
   classPathIds: r.classPaths.map((path) => path.map(cardId)),
   cardIds: r.cards.map(cardId),
+  perkIds: r.perks.map(cardId),
   hatIds: r.hats.map(hatId),
 }));
 

@@ -106,6 +106,37 @@ describe("abilities", () => {
     expect(foe.player.hp).toBe(100 - ABILITIES[AbilityId.DashStrike].dash!.damage!);
   });
 
+  it("a dash doesn't jump over a thin wall", () => {
+    const { world, clients: [c] } = row(["samurai"]);
+    c.player.cls = ClassId.Samurai;
+    c.player.age = 10;
+    const { x, y } = c.player;
+    for (const m of [Material.Wood, Material.Stone]) c.player.materials[m] = 1000;
+    const post = (px: number, py: number) => {
+      c.player.x = px - PLAYER_RADIUS - 30;
+      c.player.y = py;
+      c.conn.pendingSelect = ItemId.Post;
+      press(world, c, Button.Attack);
+      run(world, 1);
+      return [...world.structures.values()].at(-1)!;
+    };
+    const a = post(x + 150, y - 80), b = post(x + 150, y + 80);
+    c.player.x = a.x - 60;
+    c.player.y = y;
+    c.conn.pendingSegment = { item: ItemId.WoodWallSegment, a: a.id, b: b.id };
+    world.tick();
+    expect([...world.structures.values()].some((s) => s.seg)).toBe(true);
+    for (let from = 40; from < 110; from += 7) {
+      c.player.x = a.x - from;
+      c.player.y = y;
+      c.player.vx = 330;
+      c.player.abilityReady = 0;
+      press(world, c, Button.Ability, 0, 8);
+      run(world, 14);
+      expect(c.player.x).toBeLessThan(a.x - 40);
+    }
+  });
+
   it("volley shoots five free arrows", () => {
     const { world, clients: [c] } = row(["archer"]);
     c.player.cls = ClassId.Huntsman;
@@ -211,6 +242,41 @@ describe("rewards", () => {
     for (const c of ITEMS[ItemId.StoneWall].cost) expect(raider.player.materials[c.material]).toBe(Math.floor(c.amount * RULES.raid.refundShare));
     expect(owner.received.some((m) => m.type === ServerMsg.Mark)).toBe(true);
     expect(notices(owner)).toContain("raider broke your stone wall");
+  });
+});
+
+describe("no easy farming", () => {
+  it("killing the same person again pays little and doesn't grow the streak", () => {
+    const { world, clients: [c, foe] } = row(["killer", "friend"]);
+    const gain = () => {
+      const before = c.player.totalXp;
+      foe.player = foe.conn.player!;
+      foe.player.protectedUntil = 0;
+      foe.player.x = c.player.x + 80;
+      foe.player.y = c.player.y;
+      foe.player.hp = 1;
+      press(world, c, Button.Attack);
+      run(world, 8);
+      foe.conn.pendingJoin = { name: "friend", skin: 0 };
+      run(world, 1);
+      return c.player.totalXp - before;
+    };
+    const first = gain();
+    expect(first).toBeGreaterThan(90);
+    c.player.age = foe.conn.player!.age;
+    expect(gain()).toBeCloseTo(first * RULES.kill.weakMult);
+    expect(c.player.streak).toBe(1);
+  });
+
+  it("somebody touching your spikes doesn't end your spawn protection", () => {
+    const { world, clients: [owner, foe] } = row(["owner", "foe"], 400);
+    const spikes = build(world, owner, ItemId.Spikes);
+    owner.player.protectedUntil = world.tickNo + 200;
+    foe.player.x = spikes.x + spikes.radius + PLAYER_RADIUS - 5;
+    foe.player.y = spikes.y;
+    run(world, 2);
+    expect(foe.player.hp).toBeLessThan(100);
+    expect(owner.player.protectedUntil).toBeGreaterThan(world.tickNo);
   });
 });
 

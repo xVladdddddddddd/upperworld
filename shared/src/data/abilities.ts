@@ -45,7 +45,7 @@ export const ABILITIES: readonly AbilityDef[] = [
     slam: { radius: 190, damage: 30, buildingDamage: 180, knockback: 700, slowMult: 0.55, slowMs: 1500 },
   },
   { name: "Dash strike", description: "Cut through everyone in your way", cooldownMs: 9000, dash: { speed: 1250, toward: "aim", damage: 32, ms: 350 } },
-  { name: "Volley", description: "Five free arrows in a fan", cooldownMs: 11000, volley: { count: 5, spread: (9 * Math.PI) / 180, damageMult: 0.7 } },
+  { name: "Volley", description: "Five free arrows in a fan", cooldownMs: 11000, volley: { count: 5, spread: (14 * Math.PI) / 180, damageMult: 0.5 } },
   {
     name: "Smoke", description: "Run faster, unseen from afar; your next hit is 50% stronger", cooldownMs: 14000,
     smoke: { ms: 3500, speedMult: 1.3, seenWithin: 260, ambushMult: 1.5 },

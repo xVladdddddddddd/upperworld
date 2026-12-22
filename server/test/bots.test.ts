@@ -3,9 +3,11 @@
 // simulation with no clock.
 
 import { describe, expect, it } from "vitest";
-import { Button, ItemGroup, ITEMS, Material, ServerMsg, TICK_RATE, TribeAction } from "@upperworld/shared";
+import { Button, ItemGroup, ITEMS, Material, ServerMsg, TICK_RATE, TribeAction, ARENA, ClassId, WeaponId, RIVER_BOTTOM, RIVER_TOP, arenaRocks, onBridge,
+} from "@upperworld/shared";
 import type { Bot } from "../src/bots/bot.ts";
 import { ROLE_TABLE } from "../src/bots/roles.ts";
+import { Route } from "../src/bots/route.ts";
 import { World } from "../src/world.ts";
 import { clearSpot, connect } from "./helpers.ts";
 
@@ -67,7 +69,7 @@ describe("bots", () => {
   });
 
   it("hunters go after a player once they have a class", () => {
-    const world = only("pvp", 1, 3);
+    const world = only("pvp", 1, 3, false);
     const b = () => bots(world)[0];
     minutes(world, 8, () => (b().conn.player?.age ?? 0) >= 4 && b().conn.player!.hp === b().conn.player!.maxHp);
     const p = body(b());
@@ -75,9 +77,82 @@ describe("bots", () => {
     const me = connect(world, "me");
     me.player.x = p.x + 300;
     me.player.y = p.y;
+    // A newcomer is left alone...
+    minutes(world, 0.1);
+    expect(b().targetId).toBe(0);
+    expect(me.player.hp).toBe(100);
+    // ...someone who has grown up is not.
+    me.player.age = p.age;
+    me.player.x = p.x + 300;
+    me.player.y = p.y;
     minutes(world, 0.5, () => me.player.hp < me.player.maxHp);
     expect(b().targetId).toBe(me.player.id);
     expect(me.player.hp).toBeLessThan(me.player.maxHp);
+  });
+
+  it("hunters leave protected and hidden players alone", () => {
+    const world = only("pvp", 1, 3, false);
+    const b = () => bots(world)[0];
+    minutes(world, 8, () => (b().conn.player?.age ?? 0) >= 4 && b().conn.player!.hp === b().conn.player!.maxHp);
+    const p = body(b());
+    const me = connect(world, "me");
+    me.player.age = p.age;
+    me.player.x = p.x + 300;
+    me.player.y = p.y;
+    me.player.protectedUntil = world.tickNo + 200;
+    minutes(world, 0.1);
+    expect(b().targetId).toBe(0);
+  });
+
+  it("use their class ability in a fight", () => {
+    const world = only("pvp", 1, 3, false);
+    const b = () => bots(world)[0];
+    minutes(world, 8, () => (b().conn.player?.age ?? 0) >= 4 && b().conn.player!.hp === b().conn.player!.maxHp);
+    const p = body(b());
+    const me = connect(world, "me");
+    me.player.age = p.age;
+    me.player.maxHp = me.player.hp = 5000;
+    p.cls = ClassId.Huntsman;
+    p.secondary = WeaponId.LargeBow;
+    p.materials[Material.Wood] = 500;
+    me.player.x = p.x + 250;
+    me.player.y = p.y;
+    minutes(world, 1, () => p.abilityReady > 0 || p.hp <= 0);
+    expect(p.abilityReady).toBeGreaterThan(0);
+  });
+
+  it("repair their damaged buildings", () => {
+    const world = only("builder", 1, 4);
+    const b = () => bots(world)[0];
+    const mill = () => [...world.structures.values()].find((s) => s.ownerId === b().conn.id && s.def.pps);
+    minutes(world, 6, () => !!mill() && b().conn.player!.age >= 3);
+    const s = mill()!;
+    body(b()).materials[Material.Wood] += 200;
+    body(b()).materials[Material.Stone] += 200;
+    s.hp = s.maxHp * 0.3;
+    minutes(world, 3, () => s.hp === s.maxHp);
+    expect(s.hp).toBeGreaterThan(s.maxHp * 0.6);
+  });
+
+  it("know the bridges and the way into an arena", () => {
+    const route = new Route(true, true);
+    let x = 5000, y = RIVER_TOP - 600;
+    const go = (tx: number, ty: number) => {
+      let wet = false;
+      for (let i = 0; i < 3000 && Math.hypot(tx - x, ty - y) > 25; i++) {
+        const [nx, ny] = route.next(x, y, tx, ty);
+        const d = Math.hypot(nx - x, ny - y) || 1;
+        x += ((nx - x) / d) * 15;
+        y += ((ny - y) / d) * 15;
+        if (y > RIVER_TOP && y < RIVER_BOTTOM && !onBridge(x)) wet = true;
+        // Never through the ring of rocks.
+        for (const r of arenaRocks(ARENA)) expect(Math.hypot(r.x - x, r.y - y)).toBeGreaterThan(ARENA.rockSize * 0.9);
+      }
+      expect(Math.hypot(tx - x, ty - y)).toBeLessThanOrEqual(25);
+      return wet;
+    };
+    expect(go(ARENA.x + 100, ARENA.y + 100)).toBe(false);
+    expect(go(5000, RIVER_TOP - 600)).toBe(false);
   });
 
   it("peaceful bots hit back when you hit them", () => {

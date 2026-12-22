@@ -25,6 +25,8 @@ export const RULES = {
     /** Killing someone less than this fraction of your age pays only `weakMult` of it: no farming newcomers. */
     weakBelow: 0.5,
     weakMult: 0.2,
+    /** So does killing the same player again within this long: no farming a friend. */
+    repeatSeconds: 180,
     /** Extra gold per kill in the victim's current streak. */
     bountyPerKill: 40,
     /** Everyone else who hurt the victim in the last seconds shares this much of the XP. */

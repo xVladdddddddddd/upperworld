@@ -208,6 +208,8 @@ export class Player {
   lastHurtTick = -100000;
   /** Everyone who hurt this player lately (id -> tick), to pay assists. */
   readonly attackers = new Map<number, number>();
+  /** Everyone this player killed (id -> tick): the same victim again pays less. */
+  readonly victims = new Map<number, number>();
   /** Kills since the last death. */
   streak = 0;
   spawnTick = 0;
