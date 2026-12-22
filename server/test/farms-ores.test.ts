@@ -168,8 +168,9 @@ describe("costs and score", () => {
 
   it("gems count toward the leaderboard score", () => {
     const { c } = setup();
-    c.player.materials[Material.Gold] = 10;
-    c.player.materials[Material.Diamond] = 2;
+    c.player.earn(Material.Gold, 10);
+    c.player.earn(Material.Diamond, 2);
+    c.player.materials[Material.Gold] = 0; // spending doesn't take points away
     expect(c.player.score).toBe(10 + 2 * 5);
   });
 

@@ -108,13 +108,16 @@ describe("what buildings do", () => {
     expect(Math.hypot(c.player.x - wall.x, c.player.y - wall.y)).toBeGreaterThanOrEqual(wall.radius + PLAYER_RADIUS - 0.5);
   });
 
-  it("break after enough hits and disappear from snapshots", () => {
-    const { world, clients: [c] } = setup();
+  it("break after enough enemy hits and disappear from snapshots", () => {
+    const { world, clients: [c, enemy] } = setup(["builder", "enemy"]);
     build(world, c, ItemId.WoodWall);
     const wall = [...world.structures.values()][0];
     world.tick();
-    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
-    for (let i = 0; i < 26 * 5 + 5 && world.structures.size; i++) world.tick(); // 380 hp / 15 per punch = 26 punches
+    enemy.player.x = wall.x + wall.radius + PLAYER_RADIUS + 5;
+    enemy.player.y = wall.y;
+    enemy.conn.input = { move: 0, aim: Math.PI, buttons: Button.Attack };
+    // 380 hp, and a punch does 15 x 0.5 to buildings: 51 punches.
+    for (let i = 0; i < 51 * 5 + 5 && world.structures.size; i++) world.tick();
     world.tick();
     expect(world.structures.size).toBe(0);
     const removed = c.received.flatMap((m) => (m.type === ServerMsg.Snapshot ? m.staticRemoves : []));

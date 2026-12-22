@@ -27,6 +27,10 @@ export const ClientMsg = {
   Chat: 9,
   /** Buy or wear a hat (HatAction). */
   Hat: 10,
+  /** G: remove your own building with this id and get part of its cost back. */
+  Demolish: 11,
+  /** The client's clock, sent back as is, to measure the round trip. */
+  Ping: 12,
 } as const;
 
 /** What a ClientMsg.Hat does. Wearing HatId.None takes your hat off. */
@@ -74,18 +78,75 @@ export const ServerMsg = {
   Hats: 19,
   /** Sent once on connect: the map's coastline (empty for moomoo's square map). */
   MapInfo: 20,
+  /** Something to see and hear at a spot: a slam, a level-up, a building breaking (EffectKind). */
+  Effect: 21,
+  /** One line for the kill feed, to everyone. */
+  Feed: 22,
+  /** A mark on the minimap for a while: your base is under attack, a star fell (MarkKind). */
+  Mark: 23,
+  /** Your current goal (data/goals.ts) and how far along you are. */
+  Goal: 24,
+  /** Your class ability and its cooldown, sent when either changes. */
+  Ability: 25,
+  Pong: 26,
 } as const;
+
+/** What an Effect shows. `arg` depends on the kind. */
+export const EffectKind = {
+  /** arg: ability id. The angle is the way it goes. */
+  Ability: 0,
+  /** A Rimemaw ice ring landed. */
+  Nova: 1,
+  /** arg: skin colour of whoever died. */
+  Death: 2,
+  /** A building broke. arg: its ItemId. */
+  Break: 3,
+  /** arg: the new age. */
+  LevelUp: 4,
+  /** A fallen star lands. */
+  StarLand: 5,
+  /** arg: the ore stage (WeaponSkin) just forged. */
+  Forge: 6,
+  /** Your swing fixed a building. */
+  Repair: 7,
+} as const;
+
+/** Feed line colours: arg of Feed. */
+export const FeedKind = { Kill: 0, Streak: 1, Boss: 2, Event: 3 } as const;
+
+export const MarkKind = {
+  /** One of your buildings was hit or broken. */
+  Attack: 0,
+  /** A fallen star (or where one will land). */
+  Star: 1,
+  /** Where you died: your buildings are still there. */
+  Death: 2,
+} as const;
+
+/** Bits of MapInfo.features: what the default map has that custom maps don't. */
+export const MapFeature = { SunPit: 1, FrostHollow: 2, Roads: 4 } as const;
 
 /** Bits of Input.move. */
 export const Move = { Up: 1, Down: 2, Left: 4, Right: 8 } as const;
-/** Bits of Input.buttons. */
 /**
  * Bits of Input.buttons. AutoAttack is moomoo's E toggle: the server swings for
  * you while it is on, but only with a weapon in hand (never food or buildings).
  */
-export const Button = { Attack: 1, AutoAttack: 2 } as const;
+export const Button = { Attack: 1, AutoAttack: 2, Ability: 4 } as const;
 /** Bits of a player's snapshot flags. */
-export const PlayerFlag = { Swing: 1 } as const;
+export const PlayerFlag = {
+  Swing: 1,
+  /** In the middle of an ability: dashing, or in smoke. */
+  Ability: 2,
+  /** Just spawned: can't be hurt yet. */
+  Protected: 4,
+  Slowed: 8,
+  Poisoned: 16,
+  /** Hidden from others (only you and your tribe still get you in snapshots). */
+  Hidden: 32,
+  /** Bush Gear, standing still: draw a bush. */
+  Bush: 64,
+} as const;
 
 const pos = (v: number) => clamp(Math.round(v), 0, MAP_SIZE);
 
@@ -114,7 +175,9 @@ export type ClientMessage =
   | ({ type: typeof ClientMsg.Chest } & ChestMsg)
   | ({ type: typeof ClientMsg.Tribe } & TribeMsg)
   | { type: typeof ClientMsg.Chat; text: string }
-  | ({ type: typeof ClientMsg.Hat } & HatMsg);
+  | ({ type: typeof ClientMsg.Hat } & HatMsg)
+  | { type: typeof ClientMsg.Demolish; id: number }
+  | { type: typeof ClientMsg.Ping; time: number };
 
 export function encodeJoin(w: BinaryWriter, m: JoinMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Join).string(m.name.slice(0, MAX_NAME_LENGTH)).u8(m.skin).finish();
@@ -152,6 +215,14 @@ export function encodeHat(w: BinaryWriter, m: HatMsg): Uint8Array {
   return w.reset().u8(ClientMsg.Hat).u8(m.action).u8(m.hat).finish();
 }
 
+export function encodeDemolish(w: BinaryWriter, id: number): Uint8Array {
+  return w.reset().u8(ClientMsg.Demolish).u16(id).finish();
+}
+
+export function encodePing(w: BinaryWriter, time: number): Uint8Array {
+  return w.reset().u8(ClientMsg.Ping).u32(time).finish();
+}
+
 export function encodeChooseUpgrade(w: BinaryWriter, m: ChooseUpgradeMsg): Uint8Array {
   return w.reset().u8(ClientMsg.ChooseUpgrade).u8(m.item).finish();
 }
@@ -181,6 +252,10 @@ export function decodeClientMessage(data: Uint8Array): ClientMessage {
       return { type, text: r.string() };
     case ClientMsg.Hat:
       return { type, action: r.u8(), hat: r.u8() };
+    case ClientMsg.Demolish:
+      return { type, id: r.u16() };
+    case ClientMsg.Ping:
+      return { type, time: r.u32() };
     default:
       throw new RangeError(`unknown client message ${type}`);
   }
@@ -196,10 +271,10 @@ export interface WelcomeMsg { playerId: number; mapSize: number; tickRate: numbe
 export interface PlayerInfoLike { id: number; name: string; skin: number }
 export interface PlayerStateLike {
   id: number; x: number; y: number; angle: number;
-  hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number; weaponSkin: number; hat: number;
+  hp: number; maxHp: number; weapon: number; held: number; flags: number; cls: number; weaponSkin: number; hat: number; age: number;
 }
 export interface AnimalLike { id: number; kind: number; x: number; y: number; angle: number; hp: number; leaderId: number; action: number }
-export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number; state: number }
+export interface StaticLike { id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number; state: number; hpPercent: number }
 
 /** One player as the client sees it. */
 export interface PlayerState {
@@ -210,6 +285,7 @@ export interface PlayerState {
   weaponSkin: number;
   /** HatId worn, drawn over the class helmet. */
   hat: number;
+  age: number;
 }
 export interface PlayerInfo { id: number; name: string; skin: number }
 /** An animal in view. `leaderId` is the player leading it, 0 if none. `action` is a boss's BossAction (0 for others). */
@@ -219,7 +295,10 @@ export interface StaticState {
   id: number; kind: number; x: number; y: number; size: number; angle: number; ownerId: number;
   /** Small per-object state, e.g. a farm plot's growth stage. When it changes the server sends the object again. */
   state: number;
+  /** Building health, 0 to 100; UNBREAKABLE for nature and buildings that can't be broken. */
+  hpPercent: number;
 }
+export const UNBREAKABLE = 255;
 
 export interface SnapshotMsg {
   tick: number;
@@ -250,9 +329,18 @@ export interface StatsMsg {
   placed: number[];
   /** Ore skin (WeaponSkin) forged on each weapon, indexed by WeaponId. */
   skins: number[];
+  /** Copies of each perk, indexed by PerkId. */
+  perks: number[];
+  /** What you have earned this life; the leaderboard number. */
+  score: number;
+  /** Kills in a row without dying, the bounty others see. */
+  streak: number;
+  /** XP left that counts double (RULES.rested). */
+  rested: number;
 }
 
-export interface StaticHitMsg { id: number; angle: number; blocked: boolean }
+/** `hpPercent` is the building's health after the hit (UNBREAKABLE for nature). */
+export interface StaticHitMsg { id: number; angle: number; blocked: boolean; hpPercent: number }
 export interface UpgradesMsg { points: number; options: number[] }
 export interface NoticeMsg { text: string }
 export interface ProjectileAddMsg {
@@ -267,7 +355,15 @@ export interface ProjectileAddMsg {
 export interface ProjectileRemoveMsg { id: number; traveled: number }
 export const NO_STATIC = 65535;
 export interface DamageTextMsg { x: number; y: number; amount: number }
-export interface DiedMsg { killer: string }
+/** `rested`: how much double XP waits for you, thanks to this life. */
+export interface DiedMsg { killer: string; age: number; kills: number; seconds: number; score: number; rested: number }
+export interface EffectMsg { kind: number; arg: number; x: number; y: number; angle: number }
+export interface FeedMsg { kind: number; text: string }
+/** Shows for `seconds`; 0 takes the mark with this id away. */
+export interface MarkMsg { id: number; kind: number; x: number; y: number; seconds: number }
+/** `index` into GOALS (GOALS.length when all are done). `done`: you just finished the one before. */
+export interface GoalMsg { index: number; progress: number; done: boolean }
+export interface AbilityMsg { id: number; cooldownMs: number; leftMs: number }
 export interface LeaderboardEntry { id: number; name: string; score: number }
 export interface RoomAddMsg {
   id: number;
@@ -314,7 +410,13 @@ export type ServerMessage =
   | ({ type: typeof ServerMsg.Chat } & ChatMsg)
   | { type: typeof ServerMsg.Allies; points: number[] }
   | ({ type: typeof ServerMsg.MapInfo } & MapInfoMsg)
-  | ({ type: typeof ServerMsg.Hats } & HatsMsg);
+  | ({ type: typeof ServerMsg.Hats } & HatsMsg)
+  | ({ type: typeof ServerMsg.Effect } & EffectMsg)
+  | ({ type: typeof ServerMsg.Feed } & FeedMsg)
+  | ({ type: typeof ServerMsg.Mark } & MarkMsg)
+  | ({ type: typeof ServerMsg.Goal } & GoalMsg)
+  | ({ type: typeof ServerMsg.Ability } & AbilityMsg)
+  | { type: typeof ServerMsg.Pong; time: number };
 
 export function encodeWelcome(w: BinaryWriter, m: WelcomeMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Welcome).u16(m.playerId).u16(m.mapSize).u8(m.tickRate).finish();
@@ -336,7 +438,7 @@ export function encodeSnapshot(
   for (const p of players) {
     w.u16(p.id).u16(pos(p.x)).u16(pos(p.y)).u8(quantizeAngle(p.angle))
       .u8(Math.ceil((clamp(p.hp, 0, p.maxHp) / p.maxHp) * 100))
-      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls).u8(p.weaponSkin).u8(p.hat);
+      .u8(p.weapon).u8(p.held).u8(p.flags).u8(p.cls).u8(p.weaponSkin).u8(p.hat).u8(p.age);
   }
   w.u16(animals.length);
   for (const a of animals) {
@@ -345,7 +447,7 @@ export function encodeSnapshot(
   }
   w.u16(adds.length);
   for (const s of adds) {
-    w.u16(s.id).u8(s.kind).u16(pos(s.x)).u16(pos(s.y)).u8(s.size).u8(quantizeAngle(s.angle)).u16(s.ownerId).u8(s.state);
+    w.u16(s.id).u8(s.kind).u16(pos(s.x)).u16(pos(s.y)).u8(s.size).u8(quantizeAngle(s.angle)).u16(s.ownerId).u8(s.state).u8(s.hpPercent);
   }
   w.u16(removes.length);
   for (const id of removes) w.u16(id);
@@ -362,11 +464,13 @@ export function encodeStats(w: BinaryWriter, m: StatsMsg): Uint8Array {
   for (const n of m.placed) w.u8(n);
   w.u8(m.skins.length);
   for (const n of m.skins) w.u8(n);
-  return w.finish();
+  w.u8(m.perks.length);
+  for (const n of m.perks) w.u8(n);
+  return w.u32(Math.floor(m.score)).u16(m.streak).u32(Math.floor(m.rested)).finish();
 }
 
 export function encodeStaticHit(w: BinaryWriter, m: StaticHitMsg): Uint8Array {
-  return w.reset().u8(ServerMsg.StaticHit).u16(m.id).u8(quantizeAngle(m.angle)).u8(m.blocked ? 1 : 0).finish();
+  return w.reset().u8(ServerMsg.StaticHit).u16(m.id).u8(quantizeAngle(m.angle)).u8(m.blocked ? 1 : 0).u8(m.hpPercent).finish();
 }
 
 export function encodeDamageText(w: BinaryWriter, m: DamageTextMsg): Uint8Array {
@@ -374,7 +478,8 @@ export function encodeDamageText(w: BinaryWriter, m: DamageTextMsg): Uint8Array 
 }
 
 export function encodeDied(w: BinaryWriter, m: DiedMsg): Uint8Array {
-  return w.reset().u8(ServerMsg.Died).string(m.killer).finish();
+  return w.reset().u8(ServerMsg.Died).string(m.killer).u8(m.age).u16(m.kills).u32(Math.floor(m.seconds)).u32(Math.floor(m.score))
+    .u32(Math.floor(m.rested)).finish();
 }
 
 export function encodeLeaderboard(w: BinaryWriter, entries: readonly LeaderboardEntry[]): Uint8Array {
@@ -442,18 +547,44 @@ export function encodeChatLine(w: BinaryWriter, m: ChatMsg): Uint8Array {
   return w.reset().u8(ServerMsg.Chat).u16(m.id).string(m.text).finish();
 }
 
-/** Tribe members' positions, flat [x0, y0, x1, y1, ...]. */
-/** `coast` is a flat [x0, y0, x1, y1, ...] polygon; empty means no sea. */
-/** `arena`: this server has the Sun Pit (data/arena.ts), so the client draws its floor and minimap mark. */
-export interface MapInfoMsg { coast: number[]; arena: boolean }
+export function encodeEffect(w: BinaryWriter, m: EffectMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.Effect).u8(m.kind).u8(m.arg).u16(pos(m.x)).u16(pos(m.y)).u8(quantizeAngle(m.angle)).finish();
+}
+
+export function encodeFeed(w: BinaryWriter, m: FeedMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.Feed).u8(m.kind).string(m.text).finish();
+}
+
+export function encodeMark(w: BinaryWriter, m: MarkMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.Mark).u16(m.id).u8(m.kind).u16(pos(m.x)).u16(pos(m.y)).u16(m.seconds).finish();
+}
+
+export function encodeGoal(w: BinaryWriter, m: GoalMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.Goal).u8(m.index).u16(m.progress).u8(m.done ? 1 : 0).finish();
+}
+
+export function encodeAbility(w: BinaryWriter, m: AbilityMsg): Uint8Array {
+  return w.reset().u8(ServerMsg.Ability).u8(m.id).u16(m.cooldownMs).u16(m.leftMs).finish();
+}
+
+export function encodePong(w: BinaryWriter, time: number): Uint8Array {
+  return w.reset().u8(ServerMsg.Pong).u32(time).finish();
+}
+
+/**
+ * `coast` is a flat [x0, y0, x1, y1, ...] polygon; empty means no sea.
+ * `features`: MapFeature bits, so the client draws the arenas and roads this map has.
+ */
+export interface MapInfoMsg { coast: number[]; features: number }
 
 export function encodeMapInfo(w: BinaryWriter, m: MapInfoMsg): Uint8Array {
   w.reset().u8(ServerMsg.MapInfo).u16(m.coast.length / 2);
   for (const v of m.coast) w.u16(pos(v));
-  w.u8(m.arena ? 1 : 0);
+  w.u8(m.features);
   return w.finish();
 }
 
+/** Tribe members' positions, flat [x0, y0, x1, y1, ...]. */
 export function encodeAllies(w: BinaryWriter, points: readonly number[]): Uint8Array {
   w.reset().u8(ServerMsg.Allies).u8(points.length / 2);
   for (const v of points) w.u16(pos(v));
@@ -480,7 +611,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u8(); n > 0; n--) {
         players.push({
           id: r.u16(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()),
-          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(), weaponSkin: r.u8(), hat: r.u8(),
+          hpPercent: r.u8(), weapon: r.u8(), held: r.u8(), flags: r.u8(), cls: r.u8(), weaponSkin: r.u8(), hat: r.u8(), age: r.u8(),
         });
       }
       const animals: AnimalState[] = [];
@@ -494,7 +625,7 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u16(); n > 0; n--) {
         staticAdds.push({
           id: r.u16(), kind: r.u8(), x: r.u16(), y: r.u16(), size: r.u8(),
-          angle: dequantizeAngle(r.u8()), ownerId: r.u16(), state: r.u8(),
+          angle: dequantizeAngle(r.u8()), ownerId: r.u16(), state: r.u8(), hpPercent: r.u8(),
         });
       }
       const staticRemoves: number[] = [];
@@ -512,14 +643,17 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
       for (let n = r.u8(); n > 0; n--) placed.push(r.u8());
       const skins: number[] = [];
       for (let n = r.u8(); n > 0; n--) skins.push(r.u8());
-      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed, skins };
+      const perks: number[] = [];
+      for (let n = r.u8(); n > 0; n--) perks.push(r.u8());
+      const score = r.u32(), streak = r.u16(), rested = r.u32();
+      return { type, hp, maxHp, age, xp, maxXp, kills, materials, items, primary, secondary, cls, placed, skins, perks, score, streak, rested };
     }
     case ServerMsg.StaticHit:
-      return { type, id: r.u16(), angle: dequantizeAngle(r.u8()), blocked: r.u8() === 1 };
+      return { type, id: r.u16(), angle: dequantizeAngle(r.u8()), blocked: r.u8() === 1, hpPercent: r.u8() };
     case ServerMsg.DamageText:
       return { type, x: r.u16(), y: r.u16(), amount: r.i16() };
     case ServerMsg.Died:
-      return { type, killer: r.string() };
+      return { type, killer: r.string(), age: r.u8(), kills: r.u16(), seconds: r.u32(), score: r.u32(), rested: r.u32() };
     case ServerMsg.Leaderboard: {
       const entries: LeaderboardEntry[] = [];
       for (let n = r.u8(); n > 0; n--) entries.push({ id: r.u16(), name: r.string(), score: r.u32() });
@@ -582,8 +716,20 @@ export function decodeServerMessage(data: ArrayBuffer | Uint8Array): ServerMessa
     case ServerMsg.MapInfo: {
       const coast: number[] = [];
       for (let n = r.u16() * 2; n > 0; n--) coast.push(r.u16());
-      return { type, coast, arena: r.u8() === 1 };
+      return { type, coast, features: r.u8() };
     }
+    case ServerMsg.Effect:
+      return { type, kind: r.u8(), arg: r.u8(), x: r.u16(), y: r.u16(), angle: dequantizeAngle(r.u8()) };
+    case ServerMsg.Feed:
+      return { type, kind: r.u8(), text: r.string() };
+    case ServerMsg.Mark:
+      return { type, id: r.u16(), kind: r.u8(), x: r.u16(), y: r.u16(), seconds: r.u16() };
+    case ServerMsg.Goal:
+      return { type, index: r.u8(), progress: r.u16(), done: r.u8() === 1 };
+    case ServerMsg.Ability:
+      return { type, id: r.u8(), cooldownMs: r.u16(), leftMs: r.u16() };
+    case ServerMsg.Pong:
+      return { type, time: r.u32() };
     default:
       throw new RangeError(`unknown server message ${type}`);
   }

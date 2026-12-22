@@ -56,20 +56,25 @@ export interface WeaponDef {
   readonly toolTier: number;
   /** Knockback applied to players it hits, in world units. */
   readonly knockback: number;
+  /** Damage against buildings, as a multiple: axes break bases, blades don't. */
+  readonly buildingMult: number;
+  /** Walking speed while it reloads: drawing a bow slows you down. */
+  readonly reloadMoveMult: number;
   /** Paid per shot (bows). */
   readonly cost: readonly { readonly material: MaterialId; readonly amount: number }[];
   readonly projectile?: ProjectileDef;
 }
 
-const melee = (name: string, damage: number, reloadMs: number, range: number, gather: number, toolTier: number, knockback = 20): WeaponDef =>
-  ({ name, slot: "primary", damage, reloadMs, range, gather, toolTier, knockback, cost: [] });
+const melee = (
+  name: string, damage: number, reloadMs: number, range: number, gather: number, toolTier: number, buildingMult: number, knockback = 20,
+): WeaponDef => ({ name, slot: "primary", damage, reloadMs, range, gather, toolTier, knockback, buildingMult, reloadMoveMult: 1, cost: [] });
 
 const W = Material.Wood, I = Material.Iron;
 const bow = (
   name: string, damage: number, reloadMs: number, range: number,
   wood: number, iron: number, projectile: ProjectileDef,
 ): WeaponDef => ({
-  name, slot: "secondary", damage, reloadMs, range, gather: 0, toolTier: 0, knockback: 0,
+  name, slot: "secondary", damage, reloadMs, range, gather: 0, toolTier: 0, knockback: 0, buildingMult: 0.6, reloadMoveMult: 0.8,
   cost: iron > 0 ? [{ material: W, amount: wood }, { material: I, amount: iron }] : [{ material: W, amount: wood }],
   projectile,
 });
@@ -78,18 +83,19 @@ const arrow: ProjectileDef = { kind: ProjectileKind.Arrow, speed: 1600, count: 1
 const bolt: ProjectileDef = { kind: ProjectileKind.Bolt, speed: 2500, count: 1, spread: 0 };
 
 export const WEAPONS: readonly WeaponDef[] = [
-  melee("Fists", 15, 250, 55, 1, 1, 15),
-  melee("Sword", 35, 300, 80, 1, 2),
-  melee("Large sword", 42, 300, 90, 1, 3),
-  melee("Basic axe", 32, 400, 75, 2, 3),
-  melee("Double axe", 38, 400, 80, 3, 4),
-  melee("Short katana", 38, 280, 85, 1, 3),
-  melee("Katana", 40, 280, 95, 1, 4),
-  bow("Normal bow", 25, 600, 800, 4, 0, arrow),
+  //    name           dmg  ms   reach gather tier  vs buildings
+  melee("Fists", 15, 250, 55, 1, 1, 0.5, 15),
+  melee("Sword", 35, 300, 80, 2, 2, 0.7),
+  melee("Large sword", 42, 320, 92, 2, 3, 0.7, 26),
+  melee("Basic axe", 32, 400, 75, 3, 3, 1.6),
+  melee("Double axe", 38, 400, 80, 4, 4, 2.1, 26),
+  melee("Short katana", 38, 280, 85, 2, 3, 0.6),
+  melee("Katana", 40, 280, 95, 2, 4, 0.6),
+  bow("Normal bow", 22, 600, 800, 4, 0, arrow),
   bow("Large bow", 35, 700, 1000, 5, 0, { ...arrow, speed: 1800 }),
-  bow("Crossbow", 50, 1200, 1000, 5, 1, bolt),
+  bow("Crossbow", 46, 1200, 1000, 5, 1, bolt),
   // Three bolts for the price of one, in a 20 degree fan.
-  bow("Triple crossbow", 50, 1400, 1000, 5, 1, { ...bolt, count: 3, spread: (10 * Math.PI) / 180 }),
+  bow("Triple crossbow", 30, 1300, 1000, 5, 1, { ...bolt, count: 3, spread: (10 * Math.PI) / 180 }),
   bow("Poisonous bow", 20, 300, 800, 4, 1, { kind: ProjectileKind.PoisonArrow, speed: 1600, count: 1, spread: 0, poisonDps: 4, poisonSeconds: 4 }),
 ];
 

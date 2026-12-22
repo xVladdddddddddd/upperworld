@@ -38,6 +38,12 @@ export class Input {
   onTribe: () => void = () => {};
   /** H: the hat shop. */
   onShop: () => void = () => {};
+  /** R is held: use the class ability. */
+  private abilityDown = false;
+  /** G: demolish your own building under the cursor (or the nearest). */
+  onDemolish: () => void = () => {};
+  /** M: sound on or off. */
+  onMute: () => void = () => {};
   /** B: open or close the settlement bar. */
   onSettlement: () => void = () => {};
   /**
@@ -82,6 +88,12 @@ export class Input {
         this.onEscape();
       } else if (!e.repeat && e.code === "KeyB") {
         this.onSettlement();
+      } else if (e.code === "KeyR") {
+        this.abilityDown = true;
+      } else if (!e.repeat && e.code === "KeyG") {
+        this.onDemolish();
+      } else if (!e.repeat && e.code === "KeyM") {
+        this.onMute();
       } else if (!e.repeat && e.code === "KeyQ") {
         this.onFood();
       } else if (!e.repeat && /^Digit[1-9]$/.test(e.code)) {
@@ -92,12 +104,14 @@ export class Input {
       const bit = MOVE_KEYS[e.code];
       if (bit) this.move &= ~bit;
       if (e.code === "Space") this.spaceDown = false;
+      if (e.code === "KeyR") this.abilityDown = false;
     });
     // Losing focus while a key is held would otherwise leave you walking forever.
     window.addEventListener("blur", () => {
       this.move = 0;
       this.mouseDown = false;
       this.spaceDown = false;
+      this.abilityDown = false;
     });
 
     canvas.addEventListener("mousemove", (e) => {
@@ -125,7 +139,8 @@ export class Input {
     return {
       move: this.move,
       aim,
-      buttons: (this.mouseDown || this.spaceDown ? Button.Attack : 0) | (this.autoAttack ? Button.AutoAttack : 0),
+      buttons: (this.mouseDown || this.spaceDown ? Button.Attack : 0) | (this.autoAttack ? Button.AutoAttack : 0)
+        | (this.abilityDown ? Button.Ability : 0),
     };
   }
 }

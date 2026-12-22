@@ -2,7 +2,7 @@
 // HTML is easier than canvas for text and buttons, and the browser lays it out.
 
 import {
-  ARENA, GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON,
+  ARENA, MapFeature, type AbilityMsg, type FeedMsg, type GoalMsg, GROUP_LIMITS, HELD_SECONDARY, HELD_WEAPON, ITEMS, MAP_SIZE, MATERIAL_NAMES, NO_WEAPON,
   ItemId, SETTLEMENT_ITEMS, SKINS, WEAPONS, biomeAt, nextSkin, classCard, isBuilding, isClassCard, settlementUnlocked,
   type Cost, type LeaderboardEntry, type StatsMsg, type UpgradesMsg,
 } from "@upperworld/shared";
@@ -269,9 +269,16 @@ export class Hud {
   }
 
   /** A custom map's coastline: redraw the minimap with its sea (and the boss arena, if this server has one). */
-  setCoast(coast: readonly number[], arena: boolean): void {
-    this.minimapBg = this.drawMinimapBackground(coast, arena);
+  setMap(coast: readonly number[], features: number): void {
+    this.minimapBg = this.drawMinimapBackground(coast, (features & MapFeature.SunPit) !== 0);
   }
+
+  /** A kill feed line. */
+  feed(_m: FeedMsg): void {}
+
+  setGoal(_m: GoalMsg): void {}
+
+  setAbility(_a: AbilityMsg & { readyAt: number }): void {}
 
   /** The biome bands (and sea) never change, so draw them once and copy them each frame. */
   private drawMinimapBackground(coast: readonly number[] = [], arena = false): HTMLCanvasElement {

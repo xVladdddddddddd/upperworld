@@ -2,7 +2,7 @@
 // shared protocol code the server uses to encode them.
 
 import {
-  BinaryWriter, decodeServerMessage, encodeChat, encodeChest, encodeHat, encodeChooseUpgrade, encodeTribe, encodeInput, encodeJoin, encodeLead, encodePlaceSegment, encodeSelectItem,
+  BinaryWriter, decodeServerMessage, encodeChat, encodeChest, encodeHat, encodeChooseUpgrade, encodeDemolish, encodePing, encodeTribe, encodeInput, encodeJoin, encodeLead, encodePlaceSegment, encodeSelectItem,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
 
@@ -20,7 +20,13 @@ export class Network {
     this.disconnect();
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => this.onOpen();
+    ws.onopen = () => {
+      this.rtt = 0;
+      clearInterval(this.pingTimer);
+      this.ping();
+      this.pingTimer = window.setInterval(() => this.ping(), 1000);
+      this.onOpen();
+    };
     ws.onclose = (e) => this.onClose(e.reason);
     ws.onmessage = (e) => {
       try {
@@ -58,6 +64,23 @@ export class Network {
 
   selectItem(item: number): void {
     this.send(encodeSelectItem(this.writer, { item }));
+  }
+
+  demolish(id: number): void {
+    this.send(encodeDemolish(this.writer, id));
+  }
+
+  /** Round trip to the server and back in ms, from the last ping. */
+  rtt = 0;
+  private pingTimer = 0;
+
+  private ping(): void {
+    this.send(encodePing(this.writer, Math.round(performance.now()) >>> 0));
+  }
+
+  onPong(time: number): void {
+    const sample = Math.max(0, performance.now() - time);
+    this.rtt = this.rtt === 0 ? sample : this.rtt + (sample - this.rtt) * 0.2;
   }
 
   lead(): void {

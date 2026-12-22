@@ -26,7 +26,11 @@ describe("bots", () => {
     const world = only("farmer", 3);
     world.tick();
     world.tick();
-    for (const b of bots(world)) expect(body(b)).toMatchObject({ age: 1, materials: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
+    for (const b of bots(world)) {
+      // One may already have taken a swing at the rock it spawned beside.
+      expect(body(b).age).toBe(1);
+      expect(body(b).totalXp).toBeLessThanOrEqual(8);
+    }
     minutes(world, 6);
     const ages = bots(world).map((b) => b.conn.player?.age ?? 0);
     expect(Math.max(...ages)).toBeGreaterThanOrEqual(4);

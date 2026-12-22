@@ -5,8 +5,9 @@
 // option `animals: false`) or reworked without touching the rest of the game.
 
 import {
-  ANIMALS, Behavior, BossAction, Biome, DT, DT_MS, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, RIVER_CURRENT, RIVER_SPEED_MULT,
+  onBridge, ANIMALS, Behavior, BossAction, Biome, DT, DT_MS, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, RIVER_CURRENT, RIVER_SPEED_MULT,
   SNOW_END, DESERT_START, TICK_RATE, biomeAt,
+  RULES,
   type AnimalKindT, type ChargeDef, type SwingDef,
 } from "@upperworld/shared";
 import { Animal, AnimalState, type Player } from "./entities.ts";
@@ -31,6 +32,8 @@ const AIM_TURN = 0.55;
 const HOME_WANDER = 250;
 /** Hits count toward fleeAfterHits only if they land within this window. */
 const HIT_WINDOW_TICKS = 2 * TICK_RATE;
+/** A predator that gave up a chase ignores everyone for this long. */
+const CALM_TICKS = 6 * TICK_RATE;
 /** After a charge a boss walks at least this long before it can charge again. */
 const CHARGE_COOLDOWN_TICKS = TICK_RATE;
 
@@ -38,12 +41,16 @@ export interface AnimalWorld {
   readonly tickNo: number;
   rand(): number;
   readonly players: ReadonlyMap<number, Player>;
-  /** Nearest living player within `range`, or null. */
-  nearestPlayer(x: number, y: number, range: number): Player | null;
+  /** Nearest living player within `range`, or null. `prey`: skips anyone a predator leaves alone (just spawned, hidden, Bull Mask). */
+  nearestPlayer(x: number, y: number, range: number, prey?: boolean): Player | null;
+  /** Predators see this much further at night. */
+  readonly aggroMult: number;
   /** An animal bit or rammed a player. */
   animalAttack(a: Animal, target: Player): void;
   /** A Brute's swipe lands: hit every player and building in the arc in front of it. */
   bossSwing(a: Animal): void;
+  /** A Brute's ice ring lands around it. */
+  bossNova(a: Animal): void;
 }
 
 /**
@@ -70,6 +77,7 @@ export function createAnimal(id: number, kind: AnimalKindT, x: number, y: number
 /** Called by the World when something hurt the animal. */
 export function onAnimalHurt(a: Animal, attacker: Player | null, fromX: number, fromY: number, tick: number): void {
   const def = ANIMALS[a.kind];
+  a.lastFightTick = tick;
   if (def.behavior === Behavior.Still) return;
   if (def.fleeAfterHits && attacker) {
     // Moomoo's MOOFIE: a quick flurry of hits sends it running.
@@ -127,12 +135,16 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
     }
   } else if (a.state === AnimalState.Chase) {
     const t = w.players.get(a.targetId);
-    const giveUp = def.behavior === Behavior.Neutral ? a.timer === 0 : !t || dist(a, t) > def.aggroRange * GIVE_UP_FACTOR;
+    const giveUp = def.behavior === Behavior.Neutral ? a.timer === 0 : !t || dist(a, t) > def.aggroRange * w.aggroMult * GIVE_UP_FACTOR;
     if (t && (outsideLeash(a, t) || outsideLeash(a, a))) {
       a.state = AnimalState.ReturnHome;
       a.targetId = 0;
     } else if (!t || t.hp <= 0 || giveUp) {
       startWander(a, w);
+    } else if (!a.leash && RULES.predatorPatienceSeconds > 0 && w.tickNo - a.lastFightTick > RULES.predatorPatienceSeconds * TICK_RATE) {
+      // You outran it: it loses interest for a while instead of following you across the map.
+      startWander(a, w);
+      a.calmUntil = w.tickNo + CALM_TICKS;
     } else {
       const d = dist(a, t);
       dir = Math.atan2(t.y - a.y, t.x - a.x);
@@ -152,6 +164,7 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
         speed = 0; // already touching: bite instead of pushing
         if (a.attackTicks === 0) {
           a.attackTicks = Math.round(def.attackMs / DT_MS);
+          a.lastFightTick = w.tickNo;
           w.animalAttack(a, t);
         }
       }
@@ -173,10 +186,11 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
 
   if (!leader && a.state === AnimalState.Wander) {
     if (def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger || def.behavior === Behavior.Brute) {
-      const p = w.nearestPlayer(a.x, a.y, def.aggroRange);
+      const p = w.tickNo < a.calmUntil ? null : w.nearestPlayer(a.x, a.y, def.aggroRange * w.aggroMult, true);
       if (p && !outsideLeash(a, p)) {
         a.state = AnimalState.Chase;
         a.targetId = p.id;
+        a.lastFightTick = w.tickNo;
       }
     } else if (def.behavior === Behavior.Skittish) {
       const p = w.nearestPlayer(a.x, a.y, SCARE_RANGE);
@@ -271,8 +285,22 @@ function thinkSwing(a: Animal, w: AnimalWorld, c: SwingDef): void {
       steer(a, a.angle, 0);
       if (a.actionTicks === 0) {
         a.chargeAngle = alive ? Math.atan2(t.y - a.y, t.x - a.x) : a.angle;
+        if (c.nova && ++a.swings >= c.nova.every) {
+          a.swings = 0;
+          a.action = BossAction.NovaWindup;
+          a.actionTicks = ticks(c.nova.windupMs);
+          return;
+        }
         a.action = BossAction.Windup;
         a.actionTicks = ticks(c.windupMs);
+      }
+      return;
+    case BossAction.NovaWindup:
+      steer(a, a.angle, 0);
+      if (a.actionTicks === 0) {
+        w.bossNova(a);
+        a.action = BossAction.Recover;
+        a.actionTicks = ticks(c.cooldownMs);
       }
       return;
     case BossAction.Windup:
@@ -325,9 +353,9 @@ function ticks(ms: number): number {
 }
 
 /** Integrates velocity. Water slows animals and carries them downstream, as it does players. */
-export function moveAnimal(a: Animal): void {
+export function moveAnimal(a: Animal, bridges: boolean): void {
   const home = isHome(a);
-  const inRiver = biomeAt(a.y) === Biome.River;
+  const inRiver = biomeAt(a.y) === Biome.River && !(bridges && onBridge(a.x));
   const k = inRiver ? RIVER_SPEED_MULT : 1;
   a.x += a.vx * k * DT;
   a.y += a.vy * k * DT;

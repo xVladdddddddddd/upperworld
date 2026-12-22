@@ -7,7 +7,7 @@
 // camera point is at the centre of the screen.
 
 import {
-  ANIMALS, Biome, DESERT_START, ITEMS, MAP_SIZE, PLACE_GAP, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
+  ANIMALS, Biome, MapFeature, DESERT_START, ITEMS, MAP_SIZE, PLACE_GAP, PLAYER_RADIUS, RESOURCES, RIVER_BOTTOM, RIVER_TOP, SNOW_END, STRUCTURE_KIND_BASE,
   VIEW_HEIGHT, VIEW_WIDTH, findPlacement, isBuilding, isStructureKind, placeFootprint, terrainProblem,
   MAX_SEGMENT_GAP, closestOnSegment,
 } from "@upperworld/shared";
@@ -87,7 +87,7 @@ export class Renderer {
 
     this.drawGround(left, top, halfW * 2, halfH * 2);
     drawSea(ctx, state.coast, left, top, halfW * 2, halfH * 2);
-    if (state.arena) drawArenaFloor(ctx, left, top, halfW * 2, halfH * 2);
+    if (state.hasFeature(MapFeature.SunPit)) drawArenaFloor(ctx, left, top, halfW * 2, halfH * 2);
 
     // Sort statics into layers, skipping anything off screen.
     this.myId = state.myId;

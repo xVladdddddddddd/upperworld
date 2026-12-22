@@ -3,8 +3,8 @@
 // one fixed "shape", much like a C++ struct, and property access stays fast.
 
 import {
-  BASE_MAX_XP, BossAction, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
-  PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, WEAPONS, WeaponId,
+  BossAction, ClassId, GEM_SCORE, HELD_SECONDARY, HELD_WEAPON, ITEMS, Material, MATERIAL_COUNT, NO_WEAPON,
+  PERKS, PLAYER_MAX_HP, STARTING_ITEMS, STRUCTURE_KIND_BASE, UNBREAKABLE, WEAPONS, WeaponId, perkMods, xpForAge, type PerkMods,
   closestOnSegment, type AnimalKindT, type ChestSlot, type ClassIdT, type ItemDef, type ItemIdT, type ResourceKindId, type WeaponIdT,
 } from "@upperworld/shared";
 import { emptySlots } from "./chest.ts";
@@ -28,6 +28,8 @@ export interface StaticEntity {
   readonly ownerId: number;
   /** Small changing state sent to clients (a farm plot's growth stage). */
   readonly state: number;
+  /** Health for the client's bar, 0 to 100, or UNBREAKABLE. */
+  readonly hpPercent: number;
 }
 
 /**
@@ -51,6 +53,7 @@ export class Resource implements StaticEntity {
   readonly angle = 0;
   readonly ownerId = 0;
   readonly state = 0;
+  readonly hpPercent = UNBREAKABLE;
 
   constructor(
     /** Network id; also the index into World.resources. */
@@ -89,6 +92,7 @@ export class Structure implements StaticEntity {
   /** Chests: what each slot holds. */
   readonly slots: ChestSlot[] | null;
   hp: number;
+  maxHp: number;
   /** A pit trap becomes visible to everyone once it has caught someone. */
   revealed = false;
   /** Ticks until a turret can fire again. */
@@ -105,6 +109,8 @@ export class Structure implements StaticEntity {
     readonly angle: number,
     readonly ownerId: number,
     seg: SegmentEnds | null = null,
+    /** The Mason perk's extra health. */
+    hpMult = 1,
   ) {
     this.def = ITEMS[item];
     this.kind = STRUCTURE_KIND_BASE + item;
@@ -116,13 +122,18 @@ export class Structure implements StaticEntity {
       this.size = this.def.scale ?? 40;
       this.radius = this.size * (this.def.colliderScale ?? 1);
     }
-    this.hp = this.def.hp ?? 0;
+    this.hp = this.maxHp = (this.def.hp ?? 0) * hpMult;
     this.slots = this.def.chest ? emptySlots(this.def) : null;
   }
 
   /** Radius of the circle that holds the whole shape, for the spatial grid. */
   get gridRadius(): number {
     return this.seg ? this.size + this.radius : this.size;
+  }
+
+  get hpPercent(): number {
+    if (this.maxHp <= 0 || this.hp === Infinity) return UNBREAKABLE;
+    return Math.max(0, Math.min(100, Math.ceil((this.hp / this.maxHp) * 100)));
   }
 
   /** Mines and saplings cannot be broken, as in moomoo. */
@@ -191,14 +202,57 @@ export class Player {
   /** Who hurt this player last (player id, 0 for none) and when (tick); NPCs use it to hit back. */
   lastAttackerId = 0;
   lastAttackedTick = -100000;
+  /** Can't be hurt until this tick (spawn protection). */
+  protectedUntil = 0;
+  /** Last tick anything hurt this player; health comes back a while after. */
+  lastHurtTick = -100000;
+  /** Everyone who hurt this player lately (id -> tick), to pay assists. */
+  readonly attackers = new Map<number, number>();
+  /** Kills since the last death. */
+  streak = 0;
+  spawnTick = 0;
+
+  // Class ability (abilities.ts on the server)
+  /** Tick it can be used again, and whether R was already down last tick. */
+  abilityReady = 0;
+  abilityHeld = false;
+  abilityDirty = true;
+  /** A damaging dash: ticks left, damage, and who it already hit. */
+  dashTicks = 0;
+  dashDamage = 0;
+  readonly dashHits: number[] = [];
+  /** In smoke until this tick; the next hit within it is multiplied by ambush. */
+  smokeUntil = 0;
+  ambush = 1;
+  /** Slowed (ground slam, ice ring) to slowMult of the speed until this tick. */
+  slowUntil = 0;
+  slowMult = 1;
+  /** Ticks spent standing still without attacking (Bush and Assassin Gear). */
+  stillTicks = 0;
+  /** Others only see this player within this distance; 0 = always. */
+  seenWithin = 0;
+  /** Ticks until the turret on the hat shoots again. */
+  hatReload = 0;
+
   /** Driven by a map's NPC script rather than a person (kept off the leaderboard). */
   npc = false;
 
   // Progression
   age = 1;
   xp = 0;
-  maxXp = BASE_MAX_XP;
+  maxXp = xpForAge(1);
+  /** All XP of this life, for the double XP after death. */
+  totalXp = 0;
+  /** Bonus XP still waiting from the last life (RULES.rested). */
+  rested = 0;
   kills = 0;
+  /** What this player earned this life: gold, gems at their value, kills. The leaderboard number. */
+  score = 0;
+  /** Copies of each perk, by PerkId, and their combined effect. */
+  readonly perks = new Array<number>(PERKS.length).fill(0);
+  mods: PerkMods = perkMods([]);
+  /** Decides which perks each age offers. */
+  perkSeed = 0;
   readonly materials = new Array<number>(MATERIAL_COUNT).fill(0);
   /** Hotbar items, at most one per item group. */
   readonly items: ItemIdT[] = [...STARTING_ITEMS];
@@ -228,11 +282,11 @@ export class Player {
     return this.skins[this.weapon] ?? 0;
   }
 
-  /** Moomoo's leaderboard score is gold; gems add their value so miners rank up too. */
-  get score(): number {
-    let score = this.materials[Material.Gold];
-    for (const [m, value] of Object.entries(GEM_SCORE)) score += this.materials[Number(m)] * (value ?? 0);
-    return Math.floor(score);
+  /** Materials earned (not merely moved, like out of a chest): gold and gems count toward the score. */
+  earn(material: number, amount: number): void {
+    this.materials[material] += amount;
+    this.score += amount * (material === Material.Gold ? 1 : GEM_SCORE[material] ?? 0);
+    this.statsDirty = true;
   }
 }
 
@@ -294,7 +348,7 @@ export class Animal {
   homeX = 0;
   homeY = 0;
   leash = 0;
-  /** Its row in ARENA.spawns, or -1 for an ordinary animal. */
+  /** Its row in ARENA_SPAWNS (world.ts), or -1 for an ordinary animal. */
   arenaSlot = -1;
   /** A Charger's attack step (BossAction), ticks left in it, and the locked dash direction. */
   action: number = BossAction.None;
@@ -306,6 +360,14 @@ export class Animal {
   lastRamTick = -1000;
   /** The last tick a player was near enough to keep it awake (World's ANIMAL_SLEEP_RANGE). */
   awakeTick = -1;
+  /** Last tick it hit someone or was hit; predators give up a chase that goes nowhere. */
+  lastFightTick = 0;
+  /** Not looking for prey until this tick. */
+  calmUntil = 0;
+  /** Bosses: damage done by each player, to share the loot. */
+  readonly damageBy = new Map<number, number>();
+  /** Brutes: swings since the last ice ring. */
+  swings = 0;
   /** Hits taken recently, for fleeAfterHits, and the tick the count started. */
   recentHits = 0;
   recentHitsTick = 0;

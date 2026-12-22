@@ -195,6 +195,12 @@ wss.on("connection", (ws: WebSocket) => {
         case ClientMsg.Chat:
           conn.pendingChat = msg.text;
           break;
+        case ClientMsg.Demolish:
+          conn.pendingDemolish = msg.id;
+          break;
+        case ClientMsg.Ping:
+          conn.pendingPing = msg.time;
+          break;
         case ClientMsg.Hat:
           if (conn.pendingHat.length < 4) conn.pendingHat.push({ action: msg.action, hat: msg.hat });
           break;

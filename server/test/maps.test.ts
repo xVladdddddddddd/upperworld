@@ -48,7 +48,7 @@ describe("custom map", () => {
   it("tells clients the coast, and the sea stops players", () => {
     const world = new World({ animals: false, map: small() });
     const c = connect(world);
-    expect(c.received.find((m) => m.type === ServerMsg.MapInfo)).toEqual({ type: ServerMsg.MapInfo, coast: ISLAND!.flat(), arena: false });
+    expect(c.received.find((m) => m.type === ServerMsg.MapInfo)).toEqual({ type: ServerMsg.MapInfo, coast: ISLAND!.flat(), features: 0 });
     expect(inPolygon(ISLAND!, c.player.x, c.player.y)).toBe(true);
     c.conn.input = { move: 8, aim: 0, buttons: 0 }; // walk east into the sea
     run(world, 15 * TICK_RATE);
@@ -95,7 +95,7 @@ describe("custom map", () => {
     c.player.x = 3000;
     c.player.y = RIVER_Y - 300;
     c.conn.input = { move: 2, aim: 0, buttons: 0 }; // walk south across
-    run(world, 4 * TICK_RATE);
+    run(world, 3 * TICK_RATE);
     expect(Math.abs(c.player.x - 3000)).toBeLessThan(30);
     expect(c.player.y).toBeGreaterThan(RIVER_Y + 300);
     // Without the bridge the current carries you a long way downstream.
@@ -157,8 +157,12 @@ describe("NPCs", () => {
       if (!npc(world, "Blue")) blueDied = true;
     }
     expect(blueDied).toBe(true);
-    run(world, 3 * TICK_RATE);
-    expect(npc(world, "Blue")).toBeDefined();
+    let back = false;
+    for (let i = 0; i < 4 * TICK_RATE && !back; i++) {
+      world.tick();
+      back = !!npc(world, "Blue");
+    }
+    expect(back).toBe(true);
   });
 
   it("leave people alone unless told to fight; 'back' NPCs hit back", () => {

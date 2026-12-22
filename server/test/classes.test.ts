@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   Button, CLASS_CARDS, CLASS_CARD_BASE, ClassId, DT_MS, HELD_SECONDARY, ITEMS, ItemId, Material, NO_WEAPON,
   ServerMsg, WeaponId, type ItemIdT,
+  LAST_CARD_AGE, isPerkCard,
 } from "@upperworld/shared";
 import { chooseUpgrade, grantAgeUp, reloadTicks, upgradeOptions } from "../src/progression.ts";
 import { World, sweepCircle } from "../src/world.ts";
@@ -64,7 +65,9 @@ describe("class tree", () => {
     expect(c.player.primary).toBe(WeaponId.Fists);
 
     atAge(c, 6);
-    expect(upgradeOptions(c.player)).toEqual([card("Sword")]);
+    expect(upgradeOptions(c.player)[0]).toBe(card("Sword"));
+    // Or stay with what you have and take a perk.
+    expect(upgradeOptions(c.player).slice(1).every(isPerkCard)).toBe(true);
     chooseUpgrade(c.player, card("Sword"));
     expect(c.player.primary).toBe(WeaponId.Sword);
 
@@ -108,7 +111,7 @@ describe("class tree", () => {
     c.player.cls = ClassId.Huntsman;
     c.player.secondary = WeaponId.LargeBow;
     atAge(c, 22);
-    expect(upgradeOptions(c.player)).toEqual([]);
+    expect(upgradeOptions(c.player)).not.toContain(card("Triple crossbow"));
     c.player.secondary = WeaponId.Crossbow;
     expect(upgradeOptions(c.player)).toEqual([card("Triple crossbow")]);
   });
@@ -116,7 +119,7 @@ describe("class tree", () => {
   it("drops age-up points past the last card age instead of hoarding them", () => {
     const world = new World({ animals: false });
     const c = connect(world);
-    c.player.upgradeAge = 23;
+    c.player.upgradeAge = LAST_CARD_AGE + 1;
     c.player.upgradePoints = 2;
     grantAgeUp(c.player);
     expect(c.player.upgradePoints).toBe(0);
@@ -140,7 +143,7 @@ describe("bows and projectiles", () => {
     expect(shooter.player.materials[Material.Wood]).toBe(10000 - 4);
     expect(target.received.some((m) => m.type === ServerMsg.ProjectileAdd)).toBe(true);
     run(world, 10);
-    expect(target.player.hp).toBe(100 - 25);
+    expect(target.player.hp).toBe(100 - 22);
     expect(world.projectiles.size).toBe(0);
     const removed = shooter.received.find((m) => m.type === ServerMsg.ProjectileRemove);
     // It stopped at the target's body: 400 apart, minus both radii.
@@ -190,7 +193,7 @@ describe("bows and projectiles", () => {
     shootOnce(world, shooter);
     run(world, 10);
     expect(target.player.hp).toBe(100);
-    expect([...world.structures.values()][0].hp).toBe(380 - 25);
+    expect([...world.structures.values()][0].hp).toBe(380 - 22 * 0.6);
   });
 
   it("is stopped by your own wall too, without hurting it (moomoo)", () => {
@@ -214,7 +217,7 @@ describe("bows and projectiles", () => {
     shooter.player.secondary = WeaponId.NormalBow;
     shootOnce(world, shooter);
     run(world, 12);
-    expect(target.player.hp).toBe(75);
+    expect(target.player.hp).toBe(78);
   });
 });
 

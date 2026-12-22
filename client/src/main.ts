@@ -7,6 +7,8 @@ import {
   DT_MS, ITEMS, ItemGroup, NO_STATIC, RESOURCES, ServerMsg, isStructureKind,
   type InputMsg, type ServerMessage,
 } from "@upperworld/shared";
+import { bus } from "./bus.ts";
+import { settings, setSetting } from "./settings.ts";
 import { ChatBox } from "./chat.ts";
 import { ChestPanel } from "./chest.ts";
 import { MENU_ENABLED } from "./config.ts";
@@ -47,6 +49,19 @@ input.onSlot = (slot) => {
   // While the settlement bar is open, number keys pick from it instead.
   const item = (hud.settlementOpen ? hud.settlementSlots : hud.slots)[slot];
   if (item !== undefined) net.selectItem(item);
+};
+input.onMute = () => setSetting("muted", !settings.muted);
+// G: the building of yours nearest the cursor. The server checks reach and ownership.
+input.onDemolish = () => {
+  const [wx, wy] = renderer.screenToWorld(input.mouseX, input.mouseY);
+  let best = -1, bestD = 120;
+  for (const s of state.statics.values()) {
+    if (s.ownerId !== state.myId || !isStructureKind(s.kind)) continue;
+    const d = Math.hypot(s.x - wx, s.y - wy) - s.size;
+    if (d < bestD) { best = s.id; bestD = d; }
+  }
+  if (best >= 0) net.demolish(best);
+  else hud.notice("Point at one of your buildings to demolish it");
 };
 input.onSettlement = () => hud.toggleSettlement();
 // Holding a segment: clicks pick posts instead of swinging (settlement.ts).
@@ -132,6 +147,7 @@ function handleMessage(msg: ServerMessage): void {
       }
       break;
     case ServerMsg.Stats:
+      bus.emit("stats", { prev: state.stats, next: msg });
       state.stats = msg;
       hud.updateStats(msg);
       chest.setMaterials(msg.materials);
@@ -142,6 +158,8 @@ function handleMessage(msg: ServerMessage): void {
       if (!s) break;
       s.wiggleAngle = msg.angle;
       s.wiggleStart = performance.now();
+      s.hpPercent = msg.hpPercent;
+      bus.emit("staticHit", { target: s, angle: msg.angle, blocked: msg.blocked });
       if (msg.blocked && !isStructureKind(s.kind)) {
         state.addText(s.x, s.y - s.size, `Needs a tier ${RESOURCES[s.kind].toolTier} tool`, "#ddd");
       }
@@ -153,6 +171,7 @@ function handleMessage(msg: ServerMessage): void {
       break;
     case ServerMsg.Notice:
       hud.notice(msg.text);
+      bus.emit("notice", msg);
       break;
     case ServerMsg.ProjectileAdd:
       state.onProjectileAdd(msg);
@@ -187,8 +206,33 @@ function handleMessage(msg: ServerMessage): void {
       break;
     case ServerMsg.MapInfo:
       state.coast = msg.coast;
-      state.arena = msg.arena;
-      hud.setCoast(msg.coast, msg.arena);
+      state.features = msg.features;
+      hud.setMap(msg.coast, msg.features);
+      break;
+    case ServerMsg.Effect:
+      bus.emit("effect", msg);
+      break;
+    case ServerMsg.Feed:
+      hud.feed(msg);
+      bus.emit("feed", msg);
+      break;
+    case ServerMsg.Mark:
+      if (msg.seconds === 0) state.marks.delete(msg.id);
+      else state.marks.set(msg.id, { ...msg, until: performance.now() + msg.seconds * 1000 });
+      bus.emit("mark", msg);
+      break;
+    case ServerMsg.Goal:
+      state.goal = msg;
+      hud.setGoal(msg);
+      bus.emit("goal", msg);
+      break;
+    case ServerMsg.Ability:
+      state.ability = { ...msg, readyAt: performance.now() + msg.leftMs };
+      hud.setAbility(state.ability);
+      bus.emit("ability", msg);
+      break;
+    case ServerMsg.Pong:
+      net.onPong(msg.time);
       break;
     case ServerMsg.DamageText:
       state.addDamageText(msg.x, msg.y, msg.amount);
@@ -204,7 +248,8 @@ function handleMessage(msg: ServerMessage): void {
       chest.close();
       hud.setVisible(false);
       // As in moomoo: "You died" over the world, then back to the menu.
-      menu.showDeath(msg.killer || null, () => (MENU_ENABLED ? menu.show(null) : menu.play()));
+      bus.emit("died", { x: renderer.cameraX, y: renderer.cameraY });
+      menu.showDeath(msg, () => (MENU_ENABLED ? menu.show(null) : menu.play()));
       break;
     case ServerMsg.Leaderboard:
       state.leaderboard = msg.entries;

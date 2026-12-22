@@ -45,6 +45,19 @@ export class Connection {
   readonly hats = new Set<number>(HATS.map((h, i) => (h.price === 0 ? i : -1)).filter((i) => i > 0));
   hat = 0;
 
+  /** G: demolish this building of yours. */
+  pendingDemolish: number | null = null;
+  /** Client clocks to send back. */
+  pendingPing: number | null = null;
+  /** Position in GOALS and progress on that goal; kept across deaths. */
+  goal = 0;
+  goalProgress = 0;
+  /** Bonus XP waiting for the next life (RULES.rested). */
+  rested = 0;
+  /** Ticks of the last "your base is under attack" mark and "X broke your Y" line. */
+  lastAlertTick = -1e9;
+  lastBrokenTick = -1e9;
+
   /** Where the camera is while no player is alive (start screen, after death). */
   viewX = MAP_SIZE / 2;
   viewY = MAP_SIZE / 2;

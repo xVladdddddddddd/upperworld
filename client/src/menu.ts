@@ -3,7 +3,7 @@
 // collects choices and reports them through the on* callbacks; main.ts does the
 // networking. Turn it off with MENU_ENABLED (config.ts).
 
-import { SKIN_COLORS } from "@upperworld/shared";
+import { SKIN_COLORS, type DiedMsg } from "@upperworld/shared";
 import { DEATH_SCREEN_MS } from "./config.ts";
 import { fetchStatus, loadServers, type ServerEntry, type ServerStatus } from "./servers.ts";
 
@@ -113,8 +113,8 @@ export class Menu {
   }
 
   /** Moomoo's "You died" over the world for a moment, then `then` (back to the menu, or a respawn). */
-  showDeath(killer: string | null, then: () => void): void {
-    this.deathScreen.querySelector("small")!.textContent = killer ? `Killed by ${killer}` : "";
+  showDeath(m: DiedMsg, then: () => void): void {
+    this.deathScreen.querySelector("small")!.textContent = m.killer ? `Killed by ${m.killer}` : "";
     this.deathScreen.classList.remove("hidden");
     clearTimeout(this.deathTimer);
     this.deathTimer = window.setTimeout(() => {
