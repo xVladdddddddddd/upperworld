@@ -1,13 +1,19 @@
-// The main menu shown before joining and after death, as in moomoo: logo,
-// name, skin colour, Play, and a server list with live player counts. It only
-// collects choices and reports them through the on* callbacks; main.ts does the
-// networking. Turn it off with MENU_ENABLED (config.ts).
+// The main menu, as in moomoo: logo, name, skin colour, Play, and a server
+// list with live player counts; and the death screen with how that life went.
+// It only collects choices and reports them through the on* callbacks; main.ts
+// does the networking. Turn it off with MENU_ENABLED (config.ts).
 
-import { SKIN_COLORS, type DiedMsg } from "@upperworld/shared";
-import { DEATH_SCREEN_MS } from "./config.ts";
+import { HELD_WEAPON, SKIN_COLORS, WeaponId, type DiedMsg } from "@upperworld/shared";
+import { DEATH_SCREEN_MS, MENU_ENABLED } from "./config.ts";
+import { formatNumber } from "./hud.ts";
+import { el, iconEl, uiIcon, type UiIcon } from "./icons.ts";
+import { drawPlayer } from "./render/player.ts";
 import { fetchStatus, loadServers, type ServerEntry, type ServerStatus } from "./servers.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Play again does nothing for this long after dying, so a click meant for the fight doesn't skip the screen. */
+const DEATH_ARM_MS = 700;
 
 /** How often the server list asks every server for its player count while the menu is open. */
 const STATUS_REFRESH_MS = 5000;
@@ -41,6 +47,13 @@ export class Menu {
   onPlay: (name: string, skin: number) => void = () => {};
   /** The player picked another server; reconnect to it. */
   onServerChange: (server: ServerEntry) => void = () => {};
+  onSettings: () => void = () => {};
+
+  private readonly preview = $<HTMLCanvasElement>("skin-preview");
+  /** Where the preview looks: toward the mouse. */
+  private lookX = 0;
+  private lookY = 1;
+  private connected = false;
 
   constructor() {
     this.nameInput.value = store.get("name") ?? "";
@@ -48,22 +61,61 @@ export class Menu {
 
     const skins = $("skins");
     SKIN_COLORS.forEach((color, i) => {
-      const el = document.createElement("div");
-      el.className = "skin" + (i === this.skin ? " selected" : "");
-      el.style.background = color;
-      el.onclick = () => {
+      const b = el("button", "skin");
+      b.style.background = color;
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", `Skin colour ${i + 1}`);
+      b.onclick = () => {
         this.skin = i;
         store.set("skin", String(i));
-        skins.querySelectorAll(".skin").forEach((s, j) => s.classList.toggle("selected", j === i));
+        this.markSkin();
       };
-      skins.appendChild(el);
+      skins.append(b);
+    });
+    this.markSkin();
+    this.preview.width = this.preview.height = 220;
+    window.addEventListener("mousemove", (e) => {
+      if (!this.visible) return;
+      const r = this.preview.getBoundingClientRect();
+      this.lookX = e.clientX - r.left - r.width / 2;
+      this.lookY = e.clientY - r.top - r.height / 2;
+    });
+    $("menu-settings").onclick = () => this.onSettings();
+    window.addEventListener("keydown", (e) => {
+      if (this.deathShown && e.key === "Enter") this.respawn?.();
     });
 
     this.playButton.onclick = () => this.play();
     this.nameInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") this.play();
+      if (e.key === "Enter") {
+        this.play();
+        e.stopPropagation();
+      }
     });
   }
+
+  private markSkin(): void {
+    $("skins").querySelectorAll(".skin").forEach((s, j) => {
+      s.classList.toggle("selected", j === this.skin);
+      s.setAttribute("aria-checked", String(j === this.skin));
+    });
+  }
+
+  /** Your character in the chosen colour, turning toward the mouse and throwing a punch now and then. */
+  private drawPreview = (): void => {
+    if (!this.visible) return;
+    const ctx = this.preview.getContext("2d")!;
+    const now = performance.now();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, 220, 220);
+    ctx.setTransform(1.75, 0, 0, 1.75, 110, 110);
+    const beat = Math.floor(now / 1800);
+    drawPlayer(ctx, {
+      id: 0, x: 0, y: 0, angle: Math.atan2(this.lookY, this.lookX), hpPercent: 100, weapon: WeaponId.Fists, held: HELD_WEAPON, cls: 0,
+      weaponSkin: 0, hat: 0, name: "", skin: this.skin, flags: 0, age: 1, hurtTime: -1e9, swingTime: beat * 1800, swingHand: beat % 2,
+    }, now);
+    requestAnimationFrame(this.drawPreview);
+  };
 
   get visible(): boolean {
     return !this.menu.classList.contains("hidden");
@@ -90,37 +142,87 @@ export class Menu {
   }
 
   setConnected(connected: boolean): void {
+    this.connected = connected;
     this.playButton.disabled = !connected;
-    this.playButton.textContent = connected ? "Enter game" : "Connecting…";
+    this.playButton.textContent = connected ? "Play" : "Connecting…";
   }
 
   show(message: string | null): void {
-    clearTimeout(this.deathTimer);
-    this.deathScreen.classList.add("hidden");
+    this.hideDeath();
+    const was = this.visible;
     this.menu.classList.remove("hidden");
     this.deathText.classList.toggle("hidden", !message);
     this.deathText.textContent = message ?? "";
-    this.nameInput.focus();
-    this.refresh();
+    if (!was) {
+      this.nameInput.focus();
+      this.drawPreview();
+      this.refresh();
+    }
   }
 
   hide(): void {
-    clearTimeout(this.deathTimer);
+    this.hideDeath();
     clearTimeout(this.refreshTimer);
-    this.deathScreen.classList.add("hidden");
     this.menu.classList.add("hidden");
     this.nameInput.blur();
   }
 
-  /** Moomoo's "You died" over the world for a moment, then `then` (back to the menu, or a respawn). */
-  showDeath(m: DiedMsg, then: () => void): void {
-    this.deathScreen.querySelector("small")!.textContent = m.killer ? `Killed by ${m.killer}` : "";
-    this.deathScreen.classList.remove("hidden");
+  private deathShown = false;
+  private respawn: (() => void) | null = null;
+
+  private hideDeath(): void {
     clearTimeout(this.deathTimer);
-    this.deathTimer = window.setTimeout(() => {
-      this.deathScreen.classList.add("hidden");
-      then();
-    }, DEATH_SCREEN_MS);
+    this.deathShown = false;
+    this.respawn = null;
+    this.deathScreen.classList.add("hidden");
+  }
+
+  /**
+   * "You died" over the world, how that life went, and a button to go again
+   * straight away. With the menu off (testing) you respawn by yourself.
+   */
+  showDeath(m: DiedMsg): void {
+    this.hideDeath();
+    this.deathShown = true;
+    const card = $("death-card");
+    const by = el("p", "death-by");
+    if (m.killer) by.append("Killed by ", el("b", "", m.killer));
+    const stats = el("div", "death-stats");
+    const stat = (icon: UiIcon, value: string, label: string) => {
+      const s = el("div");
+      s.append(iconEl(uiIcon(icon)), el("b", "", value), el("small", "", label));
+      stats.append(s);
+    };
+    stat("xp", String(m.age), "age");
+    stat("sword", String(m.kills), m.kills === 1 ? "kill" : "kills");
+    stat("clock", `${Math.floor(m.seconds / 60)}:${String(m.seconds % 60).padStart(2, "0")}`, "alive");
+    stat("crown", formatNumber(m.score), "score");
+    const parts: HTMLElement[] = [by, stats];
+    if (m.rested > 0) {
+      const p = el("p", "death-rested");
+      p.append(iconEl(uiIcon("xp")), el("span", "", `Double XP at the start of your next life: +${formatNumber(m.rested)}. Your buildings are still standing.`));
+      parts.push(p);
+    }
+    card.replaceChildren(...parts);
+    if (MENU_ENABLED) {
+      const again = el("button", "big-button", "Play again");
+      again.disabled = true;
+      const menu = el("button", "link-button", "Main menu");
+      menu.onclick = () => this.show(null);
+      const go = () => {
+        if (!again.disabled && this.connected) this.play();
+      };
+      again.onclick = go;
+      this.respawn = go;
+      card.append(again, menu);
+      this.deathTimer = window.setTimeout(() => (again.disabled = false), DEATH_ARM_MS);
+    } else {
+      this.deathTimer = window.setTimeout(() => {
+        this.hideDeath();
+        this.play();
+      }, DEATH_SCREEN_MS);
+    }
+    this.deathScreen.classList.remove("hidden");
   }
 
   /** Asks every server for its player count, again every few seconds while the menu is open. */
@@ -148,16 +250,16 @@ export class Menu {
 
   private renderServers(): void {
     this.serverList.replaceChildren(...this.servers.map((s, i) => {
-      const row = document.createElement("div");
-      row.className = "server" + (i === this.selected ? " selected" : "");
+      const row = el("button", "server" + (i === this.selected ? " selected" : ""));
+      row.setAttribute("role", "radio");
+      row.setAttribute("aria-checked", String(i === this.selected));
       const st = this.statuses.get(s);
       if (st && !st.online) row.classList.add("offline");
-      const name = document.createElement("span");
-      name.textContent = s.region ? `${s.name} · ${s.region}` : s.name;
-      const count = document.createElement("span");
-      count.className = "count";
-      count.textContent = playersText(st);
-      row.append(name, count);
+      row.append(
+        el("i", "dot" + (st ? (st.online ? " on" : " off") : "")),
+        el("span", "grow", s.region ? `${s.name} · ${s.region}` : s.name),
+        el("span", "count", playersText(st)),
+      );
       row.onclick = () => this.select(i);
       return row;
     }));

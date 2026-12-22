@@ -34,6 +34,7 @@ export class ChatBox {
   }
 
   close(): void {
+    if (!this.isOpen) return; // blur() below would call us again
     this.input.classList.add("hidden");
     this.input.blur();
   }

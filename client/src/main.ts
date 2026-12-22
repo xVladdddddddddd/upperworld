@@ -3,25 +3,33 @@
 // architecture plan: network messages arrive whenever they arrive, and drawing
 // runs once per monitor frame via requestAnimationFrame.
 
+import "@fontsource-variable/fredoka";
+import "@fontsource/hammersmith-one";
 import {
-  DT_MS, ITEMS, ItemGroup, NO_STATIC, RESOURCES, ServerMsg, isStructureKind,
-  type InputMsg, type ServerMessage,
+  DT_MS, ITEMS, ItemGroup, MarkKind, NO_STATIC, RESOURCES, ServerMsg, isStructureKind,
+  type InputMsg, type ServerMessage, type StatsMsg,
 } from "@upperworld/shared";
+import { Sound } from "./audio.ts";
 import { bus } from "./bus.ts";
-import { settings, setSetting } from "./settings.ts";
 import { ChatBox } from "./chat.ts";
 import { ChestPanel } from "./chest.ts";
 import { MENU_ENABLED } from "./config.ts";
+import { Hints } from "./hints.ts";
 import { Hud } from "./hud.ts";
+import { uiIcon } from "./icons.ts";
 import { Input } from "./input.ts";
 import { Menu } from "./menu.ts";
+import { Minimap } from "./minimap.ts";
 import { Network } from "./net.ts";
 import { Renderer } from "./render/renderer.ts";
 import { segmentPicker } from "./render/settlement.ts";
 import { socketUrl } from "./servers.ts";
+import { SettingsWindow } from "./settings-window.ts";
+import { onSettingsChange, setSetting, settings } from "./settings.ts";
 import { GameState, makeRoom } from "./state.ts";
 import { HatShop, goldOf } from "./shop.ts";
 import { TribePanel } from "./tribes.ts";
+import { windows } from "./windows.ts";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const state = new GameState();
@@ -34,6 +42,12 @@ const chest = new ChestPanel();
 const tribes = new TribePanel();
 const chatBox = new ChatBox();
 const shop = new HatShop();
+const minimap = new Minimap();
+const settingsWindow = new SettingsWindow();
+const hints = new Hints();
+const sound = new Sound(renderer);
+/** The mark where you died: an id the server never uses, and how long it stays. */
+const DEATH_MARK = -1, DEATH_MARK_S = 240;
 /** How long a chat bubble stays up, as in moomoo. */
 const CHAT_MS = 3000;
 
@@ -43,7 +57,15 @@ menu.onServerChange = (server) => {
   net.connect(socketUrl(server));
 };
 hud.onSelect = (item) => net.selectItem(item);
-hud.onChooseUpgrade = (item) => net.chooseUpgrade(item);
+hud.onChooseUpgrade = (item) => {
+  net.chooseUpgrade(item);
+  sound.card();
+  hints.did("cards");
+};
+hud.onAbility = () => input.tapAbility();
+input.onCard = (i) => hud.chooseSlot(i);
+menu.onSettings = () => settingsWindow.toggle(true);
+settingsWindow.onResetHints = () => hints.reset();
 // Number keys follow the hotbar as drawn: weapons first, then the items.
 input.onSlot = (slot) => {
   // While the settlement bar is open, number keys pick from it instead.
@@ -51,6 +73,14 @@ input.onSlot = (slot) => {
   if (item !== undefined) net.selectItem(item);
 };
 input.onMute = () => setSetting("muted", !settings.muted);
+const muteButton = document.getElementById("mute-button")!;
+const showMute = () => (muteButton.innerHTML = uiIcon(settings.muted ? "muted" : "sound"));
+muteButton.onclick = input.onMute;
+onSettingsChange(showMute);
+showMute();
+const settingsButton = document.getElementById("settings-button")!;
+settingsButton.innerHTML = uiIcon("gear");
+settingsButton.onclick = () => settingsWindow.toggle();
 // G: the building of yours nearest the cursor. The server checks reach and ownership.
 input.onDemolish = () => {
   const [wx, wy] = renderer.screenToWorld(input.mouseX, input.mouseY);
@@ -60,10 +90,17 @@ input.onDemolish = () => {
     const d = Math.hypot(s.x - wx, s.y - wy) - s.size;
     if (d < bestD) { best = s.id; bestD = d; }
   }
-  if (best >= 0) net.demolish(best);
+  if (best >= 0) {
+    net.demolish(best);
+    hints.did("demolish");
+  }
   else hud.notice("Point at one of your buildings to demolish it");
 };
-input.onSettlement = () => hud.toggleSettlement();
+input.onSettlement = () => {
+  hud.toggleSettlement();
+  hints.did("settlement");
+};
+input.onMove = () => hints.did("move");
 // Holding a segment: clicks pick posts instead of swinging (settlement.ts).
 input.onClick = (sx, sy) => {
   const def = ITEMS[state.held];
@@ -81,23 +118,28 @@ input.onClick = (sx, sy) => {
 input.onFood = () => {
   const food = hud.slots.find((i) => ITEMS[i]?.group === ItemGroup.Food);
   if (food !== undefined) net.selectItem(food);
+  hints.did("food");
 };
-input.onAutoAttackChange = (on) => hud.setAutoAttack(on);
+input.onAutoAttackChange = (on) => {
+  hud.setAutoAttack(on);
+  hints.did("auto");
+};
 input.onLockAimChange = (on) => hud.setLockAim(on);
 // F at your chest opens it; F again (or Escape) closes it.
 input.onLead = () => (chest.isOpen ? chest.close() : net.lead());
+// Escape closes what is open; with nothing open it is the way to the settings.
 input.onEscape = () => {
-  chest.close();
-  tribes.toggle(false);
-  shop.toggle(false);
+  if (settingsWindow.isOpen) settingsWindow.toggle(false);
+  else if (!windows.closeAll()) settingsWindow.toggle(true);
 };
+window.addEventListener("keydown", (e) => {
+  // The menu and the death screen have settings too, but no game keys.
+  if (e.code === "Escape" && !input.enabled) settingsWindow.toggle(false);
+});
 chest.onAction = (action, index, amount) => net.chest(action, index, amount);
 tribes.onAction = (action, id, text) => net.tribe(action, id, text);
 input.onTribe = () => tribes.toggle();
-tribes.onOpen = () => shop.toggle(false);
 input.onShop = () => shop.toggle();
-// The shop and the tribe window share a spot on screen: one at a time.
-shop.onOpen = () => tribes.toggle(false);
 shop.onAction = (action, hat) => net.hat(action, hat);
 input.onChat = () => chatBox.open();
 chatBox.onSend = (text) => net.chat(text);
@@ -124,6 +166,7 @@ let lastHeld = -1;
 function leaveGame(): void {
   state.reset();
   chest.show({ id: NO_STATIC, slots: [] });
+  windows.closeAll();
   input.enabled = false;
   hud.setVisible(false);
 }
@@ -137,7 +180,10 @@ function handleMessage(msg: ServerMessage): void {
       tribes.setTribes(state.tribes, state.myId);
       input.enabled = true;
       menu.hide();
+      hud.newLife();
       hud.setVisible(true);
+      hints.show("move");
+      hints.show("hit");
       break;
     case ServerMsg.Snapshot:
       state.onSnapshot(msg);
@@ -148,6 +194,7 @@ function handleMessage(msg: ServerMessage): void {
       break;
     case ServerMsg.Stats:
       bus.emit("stats", { prev: state.stats, next: msg });
+      showHints(state.stats, msg);
       state.stats = msg;
       hud.updateStats(msg);
       chest.setMaterials(msg.materials);
@@ -168,6 +215,7 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Upgrades:
       state.upgrades = msg;
       hud.showUpgrades(msg);
+      if (msg.options.length) hints.show("cards");
       break;
     case ServerMsg.Notice:
       hud.notice(msg.text);
@@ -207,7 +255,7 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.MapInfo:
       state.coast = msg.coast;
       state.features = msg.features;
-      hud.setMap(msg.coast, msg.features);
+      minimap.setMap(msg.coast, msg.features);
       break;
     case ServerMsg.Effect:
       bus.emit("effect", msg);
@@ -229,6 +277,8 @@ function handleMessage(msg: ServerMessage): void {
     case ServerMsg.Ability:
       state.ability = { ...msg, readyAt: performance.now() + msg.leftMs };
       hud.setAbility(state.ability);
+      if (msg.id) hints.show("ability");
+      if (msg.leftMs > 0) hints.did("ability");
       bus.emit("ability", msg);
       break;
     case ServerMsg.Pong:
@@ -245,11 +295,15 @@ function handleMessage(msg: ServerMessage): void {
       hud.setAutoAttack(false);
       hud.setLockAim(false);
       hud.hideUpgrades();
-      chest.close();
+      windows.closeAll();
+      settingsWindow.toggle(false);
       hud.setVisible(false);
-      // As in moomoo: "You died" over the world, then back to the menu.
+      // Your buildings outlive you, so the map remembers where to go back to.
+      state.marks.set(DEATH_MARK, {
+        id: DEATH_MARK, kind: MarkKind.Death, x: renderer.cameraX, y: renderer.cameraY, seconds: DEATH_MARK_S, until: performance.now() + DEATH_MARK_S * 1000,
+      });
       bus.emit("died", { x: renderer.cameraX, y: renderer.cameraY });
-      menu.showDeath(msg, () => (MENU_ENABLED ? menu.show(null) : menu.play()));
+      menu.showDeath(msg);
       break;
     case ServerMsg.Leaderboard:
       state.leaderboard = msg.entries;
@@ -257,6 +311,27 @@ function handleMessage(msg: ServerMessage): void {
       break;
   }
 }
+
+/** First-time hints that wait for something in your own numbers. */
+function showHints(prev: StatsMsg, next: StatsMsg): void {
+  const gained = (m: number) => next.materials[m] > prev.materials[m];
+  if (gained(0) || gained(1) || gained(2)) {
+    hints.did("hit");
+    hints.show("auto");
+  }
+  const wall = next.items.find((i) => ITEMS[i].group === ItemGroup.Wall);
+  if (wall !== undefined && ITEMS[wall].cost.every((c) => next.materials[c.material] >= c.amount * 2)) hints.show("build");
+  if (next.placed.some((n, g) => n > (prev.placed[g] ?? 0))) hints.did("build");
+  if (next.hp < next.maxHp * 0.6 && next.materials[1] >= 10) hints.show("food");
+  if (hud.settlementSlots.length > 0) hints.show("settlement");
+}
+bus.on("staticHit", ({ target }) => {
+  // Somebody is breaking your base: the moment to learn that your own hits repair it.
+  if (target.ownerId === state.myId && target.hpPercent < 70) {
+    hints.show("repair");
+    hints.show("demolish");
+  }
+});
 
 // Send input at most once per tick, and only when something changed. The
 // server keeps applying the last input it got, so silence means "same as before".
@@ -274,7 +349,12 @@ function frame(): void {
   if (ITEMS[state.held]?.segment === undefined) segmentPicker.first = null;
   [renderer.mouseX, renderer.mouseY] = renderer.screenToWorld(input.mouseX, input.mouseY);
   renderer.draw(state);
-  hud.drawMinimap(state.alive ? renderer.cameraX : null, state.alive ? renderer.cameraY : null, state.allies);
+  const now = performance.now();
+  if (state.alive) {
+    minimap.draw(state, renderer.cameraX, renderer.cameraY, renderer.aim, net.rtt, now);
+    hud.frame(now);
+  }
+  sound.update(now, state.alive, state.darkness());
   requestAnimationFrame(frame);
 }
 
@@ -287,4 +367,4 @@ void menu.loadServers().then(() => {
 
 // In development, expose the state for poking at in the browser console
 // (try `__game.state.statics.size`). Vite strips this from production builds.
-if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net, chest, tribes, menu };
+if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { state, renderer, net, chest, tribes, menu, hud, sound };
