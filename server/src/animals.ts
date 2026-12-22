@@ -41,8 +41,8 @@ export interface AnimalWorld {
   readonly tickNo: number;
   rand(): number;
   readonly players: ReadonlyMap<number, Player>;
-  /** Nearest living player within `range`, or null. `prey`: skips anyone a predator leaves alone (just spawned, hidden, Bull Mask). */
-  nearestPlayer(x: number, y: number, range: number, prey?: boolean): Player | null;
+  /** Nearest living player within `range`, or null. `prey`: skips anyone a predator leaves alone (just spawned, hidden, Bull Mask, below `minAge`). */
+  nearestPlayer(x: number, y: number, range: number, prey?: boolean, minAge?: number): Player | null;
   /** Predators see this much further at night. */
   readonly aggroMult: number;
   /** An animal bit or rammed a player. */
@@ -186,7 +186,9 @@ export function thinkAnimal(a: Animal, w: AnimalWorld): void {
 
   if (!leader && a.state === AnimalState.Wander) {
     if (def.behavior === Behavior.Hostile || def.behavior === Behavior.Charger || def.behavior === Behavior.Brute) {
-      const p = w.tickNo < a.calmUntil ? null : w.nearestPlayer(a.x, a.y, def.aggroRange * w.aggroMult, true);
+      // Newcomers are left alone out in the open; an arena's boss fights whoever walks in.
+      const minAge = def.behavior === Behavior.Hostile ? RULES.predatorsIgnoreBelowAge : 0;
+      const p = w.tickNo < a.calmUntil ? null : w.nearestPlayer(a.x, a.y, def.aggroRange * w.aggroMult, true, minAge);
       if (p && !outsideLeash(a, p)) {
         a.state = AnimalState.Chase;
         a.targetId = p.id;

@@ -205,7 +205,7 @@ export class World {
       get tickNo() { return world.tickNo; },
       rand: this.rand,
       players: this.players,
-      nearestPlayer: (x, y, range, prey) => this.nearestPlayer(x, y, range, prey),
+      nearestPlayer: (x, y, range, prey, minAge) => this.nearestPlayer(x, y, range, prey, minAge),
       get aggroMult() { return 1 + (NIGHT_AGGRO_MULT - 1) * darkness(world.tickNo); },
       animalAttack: (a, t) => this.animalAttack(a, t),
       bossSwing: (a) => this.bossSwing(a),
@@ -463,7 +463,7 @@ export class World {
       .filter((q): q is Player => !!q && q.hp > 0 && (q.x - x) ** 2 + (q.y - y) ** 2 < range * range);
   }
 
-  private nearestPlayer(x: number, y: number, range: number, prey = false): Player | null {
+  private nearestPlayer(x: number, y: number, range: number, prey = false, minAge = 0): Player | null {
     this.scratch.length = 0;
     this.playerGrid.query(x - range, y - range, x + range, y + range, this.scratch);
     let best: Player | null = null;
@@ -472,7 +472,7 @@ export class World {
       const p = this.players.get(id);
       if (!p || p.hp <= 0) continue;
       const d2 = (p.x - x) ** 2 + (p.y - y) ** 2;
-      if (prey && (this.tickNo < p.protectedUntil || HATS[p.hat].beastFriend || (p.seenWithin > 0 && d2 > p.seenWithin ** 2))) continue;
+      if (prey && (p.age < minAge || this.tickNo < p.protectedUntil || HATS[p.hat].beastFriend || (p.seenWithin > 0 && d2 > p.seenWithin ** 2))) continue;
       if (d2 < bestD2) {
         bestD2 = d2;
         best = p;

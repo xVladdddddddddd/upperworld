@@ -19,6 +19,7 @@ function arena() {
   const [x, y] = clearSpot(world, 500);
   c.player.x = x;
   c.player.y = y;
+  c.player.age = 5; // old enough for predators to care (RULES.predatorsIgnoreBelowAge)
   return { world, c, x, y };
 }
 
@@ -87,6 +88,22 @@ describe("behaviour", () => {
     run(world, TICK_RATE);
     expect(chicken.state).toBe(AnimalState.Flee);
     expect(chicken.x).toBeGreaterThan(x + 250);
+  });
+
+  it("a bull leaves a newcomer alone until they hit it", () => {
+    const { world, c, x, y } = arena();
+    c.player.age = 1;
+    const bull = world.spawnAnimal(AnimalKind.Bull, x + 90, y);
+    bull.timer = 1000;
+    run(world, 2 * TICK_RATE);
+    expect(bull.state).not.toBe(AnimalState.Chase);
+    expect(c.player.hp).toBe(100);
+    bull.x = x + 90;
+    bull.y = y;
+    c.conn.input = { move: 0, aim: 0, buttons: Button.Attack };
+    run(world, 2 * TICK_RATE);
+    expect(bull.state).toBe(AnimalState.Chase);
+    expect(c.player.hp).toBeLessThan(100);
   });
 
   it("a scorpion's sting poisons", () => {

@@ -57,6 +57,8 @@ export const RULES = {
 
   /** Predators lose interest this long after they last hit or were hit. 0 = never. */
   predatorPatienceSeconds: 9,
+  /** Bulls and other predators don't start on players younger than this, unless those hit first. 0 = off (moomoo). */
+  predatorsIgnoreBelowAge: 3,
   /** Boss and fallen star loot goes to everyone who did at least this share of the damage. 0 = last hit takes all, as in moomoo. */
   sharedLootMin: 0.08,
 

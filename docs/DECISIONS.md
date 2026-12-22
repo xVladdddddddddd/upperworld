@@ -56,6 +56,7 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 
 ## Settlements
 
+- *Changed in 2.0:* you see inside your tribe's rooms and any room you are standing in; before, only the owner did.
 - Posts joined by segments; a closed loop becomes a roofed room; fence loops are pens. Moomoo walls count as posts.
 - Segment gap up to 220 units. Furniture works only inside a closed room.
 - Beds heal; they are not respawn points.
@@ -65,6 +66,8 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 ## Bosses, maps, bots, menu
 
 - The Sun Pit has a zig-zag entrance too narrow for Dunehorn. Dunehorn fights like MOOSTAFA and breaks buildings; Cackle is a weaker charger.
+- *Added in 2.0:* bulls, wolves and scorpions leave players below age 3 alone unless hit first. In playtests they killed
+  many newcomers within half a minute.
 - Animals far from every player sleep, to keep the tick fast.
 - Custom maps are code files (`maps/*.ts`); an in-game editor may come later and save the same format.
 - Bots follow the same rules as people and come in five roles. They are on the leaderboard. *Added in 2.0:* they leave players below age 4 alone.

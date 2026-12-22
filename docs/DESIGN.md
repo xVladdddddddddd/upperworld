@@ -267,7 +267,8 @@ the minimap. Break it for 1,200 gold, 900 XP and 24 of a random gem, shared by d
 | Wolf | snow | 250 | 8, twice a second | 50 | 150 | attacks on sight, in twos and threes |
 | Scorpion | desert | 200 | 10 and poison | 40 | 120 | attacks on sight |
 
-**F** puts a chicken, pig or cow on a lead. Predators give up 9 seconds after the last blow.
+**F** puts a chicken, pig or cow on a lead. Predators give up 9 seconds after the last blow, and leave
+players below age 3 alone unless those hit first (arena bosses don't).
 
 ### Arenas
 
