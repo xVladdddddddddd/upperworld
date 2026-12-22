@@ -6,7 +6,7 @@
 import "@fontsource-variable/fredoka";
 import "@fontsource/hammersmith-one";
 import {
-  DT_MS, ITEMS, ItemGroup, MarkKind, NO_STATIC, RESOURCES, RULES, ServerMsg, isStructureKind,
+  DT_MS, ITEMS, ItemGroup, MarkKind, NO_STATIC, PlayerFlag, RESOURCES, RULES, ServerMsg, isStructureKind,
   type InputMsg, type ServerMessage, type StatsMsg,
 } from "@upperworld/shared";
 import { Sound } from "./audio.ts";
@@ -188,6 +188,7 @@ function handleMessage(msg: ServerMessage): void {
       break;
     case ServerMsg.Snapshot:
       state.onSnapshot(msg);
+      if (msg.players.some((p) => p.id === state.myId && p.flags & PlayerFlag.Trapped)) hints.show("trapped", true);
       if (state.held !== lastHeld) {
         lastHeld = state.held;
         hud.updateHeld(state.held);
@@ -209,7 +210,7 @@ function handleMessage(msg: ServerMessage): void {
       s.hpPercent = msg.hpPercent;
       bus.emit("staticHit", { target: s, angle: msg.angle, blocked: msg.blocked });
       if (msg.blocked && !isStructureKind(s.kind)) {
-        state.addText(s.x, s.y - s.size, `Needs a tier ${RESOURCES[s.kind].toolTier} tool`, "#ddd");
+        state.addText(s.x, s.y - s.size, `Your weapon can't mine ${RESOURCES[s.kind].name.toLowerCase()} yet`, "#ddd");
       }
       break;
     }
@@ -304,7 +305,7 @@ function handleMessage(msg: ServerMessage): void {
         id: DEATH_MARK, kind: MarkKind.Death, x: renderer.cameraX, y: renderer.cameraY, seconds: DEATH_MARK_S, until: performance.now() + DEATH_MARK_S * 1000,
       });
       bus.emit("died", { x: renderer.cameraX, y: renderer.cameraY });
-      menu.showDeath(msg);
+      menu.showDeath(msg, state.stats.placed.some((n) => n > 0));
       break;
     case ServerMsg.Leaderboard:
       state.leaderboard = msg.entries;

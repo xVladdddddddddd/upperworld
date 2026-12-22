@@ -53,6 +53,12 @@ better weapon, and dies by the same rules as you. In C++ terms, the World
 can't tell a bot from a person: both are just a `Connection` with an input
 struct.
 
+In a fight, the better ones do what good moomoo players do: they stay at the end
+of their own weapon's reach (and out of yours if theirs is longer), zigzag while
+you hold a bow, put spikes next to you when you are stuck in a pit trap, walk
+round enemy spikes, and eat before the hit that would kill them. The worse ones
+do less of it, and later.
+
 Bots look at the world directly instead of decoding the network messages, but
 only react to what is about one screen away.
 

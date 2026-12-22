@@ -332,6 +332,15 @@ export class Sound {
           this.wood(o, 0.6);
           this.tone(o, { f: 880, d: 0.1, g: 0.06, at: 0.05 });
         });
+        case EffectKind.Trap: return this.play("trap", e, (o) => {
+          this.wood(o, 1.1);
+          this.metal(o, 0.7, 0.04);
+          this.boom(o, 0.25, 0.3);
+        });
+        case EffectKind.Spike: return this.play("spike", e, (o) => {
+          this.hiss(o, { f: 3200, to: 1400, d: 0.07, g: 0.3 });
+          this.tone(o, { f: 620, to: 240, d: 0.09, g: 0.12, type: "triangle" });
+        });
       }
     });
 

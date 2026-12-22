@@ -19,8 +19,8 @@
 
 import {
   ABILITIES, ANIMALS, Biome, Button, CLASSES, COLLISION_PASSES, DT, DT_MS, HATS, HELD_WEAPON, INTERP_DELAY_MS, ITEMS,
-  MapFeature, Move, PAD_COOLDOWN_TICKS, DASH_DEPTH, PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, RESOURCES, RULES, SKINS,
-  STRUCTURE_KIND_BASE, SegmentKind, WEAPONS, closestOnSegment, heldSpeed, keepOnMap, lerp, perkMods, stayOnLand, terrain, walkTick,
+  MapFeature, Move, PAD_COOLDOWN_TICKS, DASH_DEPTH, PLAYER_RADIUS, PLAYER_SPEED, PlayerFlag, RESOURCES, RULES,
+  STRUCTURE_KIND_BASE, SegmentKind, WEAPONS, attackMs, closestOnSegment, heldSpeed, keepOnMap, lerp, perkMods, stayOnLand, terrain, walkTick,
   type AnimalState, type InputMsg, type ItemDef, type Mover, type PlayerState, type Point, type StatsMsg,
 } from "@upperworld/shared";
 
@@ -227,8 +227,7 @@ export class Predictor {
   /** Ticks between your swings; reloadTicks() in server/src/progression.ts. */
   private reloadTicks(): number {
     const { primary, cls, skins } = this.view.stats;
-    const ms = WEAPONS[primary].reloadMs / CLASSES[cls].attackSpeedMult / SKINS[skins[primary] ?? 0].attackSpeedMult * (HATS[this.hat].reloadMult ?? 1);
-    return Math.max(1, Math.round(ms / DT_MS));
+    return Math.max(1, Math.round(attackMs(primary, cls, skins[primary] ?? 0, this.hat) / DT_MS));
   }
 
   /** Your pace after one more swing. */

@@ -59,6 +59,12 @@ Every rule below has a switch in `shared/src/data/rules.ts` or is a table row th
 
 Newest first. One line per step, so another session can continue from here.
 
+- 2026-12-22, polish round (no new mechanics, asked for): weapon numbers as chips on cards and tooltips, green or red against
+  what you hold (`client/src/weapon-stats.ts`); attack speed in one place (`shared/src/data/attack.ts`); bows are drawn over
+  the whole reload and crossbows show their bolt once loaded; a pit trap closing and spikes biting have an effect and a
+  sound (`EffectKind.Trap`, `Spike`); your best life on this browser (`client/src/records.ts`); interface size setting.
+  Bots walk round enemy spikes (about 40% fewer stings in four simulated quarter hours), fight from the end of their
+  weapon, zigzag into bows, spike whoever is trapped and eat before the hit that would finish them.
 - 2026-12-22, third request: fighting by moomoo's numbers and rules (weapons, spikes, pit traps), perks off (`RULES.perks`).
   Tests in `server/test/moomoo.test.ts`. Bots now hit their way out of traps. Next: hear from the owner how it plays.
 - 2026-12-22, second request after the playtest: weapons, bows, food and buildings are held as in moomoo, and a melee swing

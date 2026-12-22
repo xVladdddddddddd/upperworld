@@ -6,8 +6,8 @@
 // building or class card for you offers perks instead, so no age is empty.
 
 import {
-  CLASS_CARDS, CLASS_CARD_BASE, CLASSES, HATS, HELD_WEAPON, ITEMS, LAST_CARD_AGE, NO_WEAPON, PLAYER_MAX_HP,
-  MATERIAL_NAMES, SKINS, WEAPONS, classCard, isClassCard, nextSkin,
+  CLASS_CARDS, CLASS_CARD_BASE, CLASSES, HELD_WEAPON, ITEMS, LAST_CARD_AGE, NO_WEAPON, PLAYER_MAX_HP,
+  MATERIAL_NAMES, SKINS, WEAPONS, attackMs, classCard, isClassCard, nextSkin,
   PERK_AGES, PERK_CARD_BASE, PERK_CHOICES, RULES, isPerkCard, perkMods, perkOffers,
   type ItemIdT, type WeaponIdT,
 } from "@upperworld/shared";
@@ -110,9 +110,7 @@ function applyClassCard(p: Player, card: number): void {
 
 /** Reload in ticks for a weapon, after the class perk, the emerald skin and the hat. */
 export function reloadTicks(p: Player, weapon: WeaponIdT | number, dtMs: number): number {
-  const ms = WEAPONS[weapon].reloadMs / CLASSES[p.cls].attackSpeedMult / SKINS[p.skins[weapon]].attackSpeedMult
-    * (HATS[p.hat].reloadMult ?? 1);
-  return Math.max(1, Math.round(ms / dtMs));
+  return Math.max(1, Math.round(attackMs(weapon, p.cls, p.skins[weapon], p.hat) / dtMs));
 }
 
 /**

@@ -16,6 +16,7 @@ import { abilityIcon, el, iconEl, materialIcon, perkIcon, uiIcon, type UiIcon } 
 import { itemIconUrl } from "./render/items.ts";
 import { weaponIconUrl } from "./render/weapons.ts";
 import { onSettingsChange, settings } from "./settings.ts";
+import { weaponChips } from "./weapon-stats.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -230,11 +231,7 @@ export class Hud {
       const w = WEAPONS[weapon];
       const skin = SKINS[s.skins[weapon] ?? 0];
       line("tip-name", skin.name ? `${skin.name} ${w.name.toLowerCase()}` : w.name);
-      const dmg = Math.round(w.damage * skin.damageMult);
-      const parts = [`${dmg} damage`, `${(1000 / w.reloadMs).toFixed(1)} per second`];
-      if (w.projectile) parts.push(`range ${w.range}`);
-      else parts.push(`${Math.round(dmg * w.buildingMult)} to buildings`, `gathers ${w.gather}`, `mines tier ${w.toolTier}`);
-      line("tip-desc", parts.join(" · "));
+      lines.push(weaponChips(weapon, s.cls, s.skins[weapon] ?? 0, { all: true }));
     } else {
       line("tip-name", ITEMS[slot].name);
       line("tip-desc", ITEMS[slot].description);
@@ -311,6 +308,13 @@ export class Hud {
       if (RULES.abilities) art.append(ability);
     }
     b.append(art, el("span", "card-name", def.name), el("span", "card-desc", def.description));
+    const weapon = cc?.primary ?? cc?.secondary, s = this.stats;
+    if (cc && weapon !== undefined && s) {
+      // Against what you hold in that hand now. Your first bow has nothing to beat.
+      const old = cc.primary !== undefined ? s.primary : s.secondary;
+      const against = old === NO_WEAPON ? undefined : { weapon: old, cls: s.cls, skin: s.skins[old] ?? 0 };
+      b.append(weaponChips(weapon, cc.becomes ?? s.cls, s.skins[weapon] ?? 0, { against }));
+    }
     if (perk >= 0) {
       const have = this.stats?.perks[perk] ?? 0, max = PERKS[perk].max;
       if (max > 1) b.append(el("span", "card-have", `${have} of ${max}`));

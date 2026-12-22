@@ -15,10 +15,14 @@ export interface Settings {
   grid: boolean;
   /** Show the goal list. */
   goals: boolean;
+  /** Interface size: an index into UI_SCALES. */
+  uiSize: number;
 }
 
 const KEY = "upperworld.settings";
-const DEFAULTS: Settings = { volume: 0.6, muted: false, shake: 1, particles: 2, night: true, grid: false, goals: true };
+const DEFAULTS: Settings = { volume: 0.6, muted: false, shake: 1, particles: 2, night: true, grid: false, goals: true, uiSize: 1 };
+/** Small, normal, large. The layout is in rem, so this multiplies one number. */
+const UI_SCALES = [0.85, 1, 1.18];
 
 function load(): Settings {
   try {
@@ -40,6 +44,10 @@ export function setSetting<K extends keyof Settings>(key: K, value: Settings[K])
   }
   for (const fn of listeners) fn();
 }
+
+const applyUiSize = () => document.documentElement.style.setProperty("--ui", String(UI_SCALES[settings.uiSize] ?? 1));
+applyUiSize();
+listeners.push(applyUiSize);
 
 export function onSettingsChange(fn: () => void): void {
   listeners.push(fn);
