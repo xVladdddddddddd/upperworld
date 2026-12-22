@@ -32,6 +32,8 @@ export interface StaticObject {
   /** Wiggle when hit: direction and the time it started (performance.now()). */
   wiggleAngle: number;
   wiggleStart: number;
+  /** performance.now() when its health last dropped, to show its bar for a while. */
+  hurtAt?: number;
 }
 
 /** A player as drawn this frame (interpolated). */
@@ -198,7 +200,8 @@ export class GameState {
     const first = this.snapshots.length === 1;
     for (const a of s.staticAdds) {
       const old = this.statics.get(a.id);
-      const obj: StaticObject = { ...a, born: old ? old.born : -1e9, wiggleAngle: old?.wiggleAngle ?? 0, wiggleStart: old?.wiggleStart ?? -1e9 };
+      const obj: StaticObject = { ...a, born: old ? old.born : -1e9, wiggleAngle: old?.wiggleAngle ?? 0, wiggleStart: old?.wiggleStart ?? -1e9,
+        hurtAt: old && a.hpPercent < old.hpPercent ? now : old?.hurtAt };
       this.statics.set(a.id, obj);
       // Something appearing well inside the screen was just built; at the edge it only scrolled into view.
       const me = this.myId === null ? undefined : players.get(this.myId);

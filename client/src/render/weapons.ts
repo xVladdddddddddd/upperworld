@@ -1,150 +1,162 @@
-// Weapons, class helmets and projectiles, drawn procedurally in moomoo's flat
-// style. A weapon is drawn with its grip at (0, 0) pointing along +x; the
-// player renderer puts the grip in a hand and rotates it for the swing.
+// Weapons, class looks and projectiles, drawn in code in moomoo's flat style.
+// A weapon is drawn with its grip at (0, 0) pointing along +x; the player
+// renderer puts the grip in a hand and rotates it for the swing.
 
 import { ClassId, ProjectileKind, SKINS, WEAPONS, WeaponId } from "@upperworld/shared";
-import { OUTLINE } from "./colors.ts";
+import { GOLD, IRON, IRON_LIGHT, OUTLINE, WOOD, WOOD_DARK, WOOD_LIGHT } from "./colors.ts";
+import { TAU, box, circle, ellipse, line, paint, poly, type Ctx } from "./kit.ts";
+import { cachedSprite } from "./sprites.ts";
 
-const STEEL = "#c9cdd1";
-const STEEL_DARK = "#9aa0a6";
-const WOOD = "#8c5a2b";
-const WOOD_LIGHT = "#a5794a";
-const GOLD = "#d4b23a";
-const BLACK = "#2b2b2e";
+const BLACK = "#2f2f34";
 
 /** Blade colours for the weapon being drawn: steel, or its ore skin. Set by drawWeapon. */
-let blade1 = STEEL;
-let blade2 = STEEL_DARK;
+let steel = SKINS[0].color;
+let edge = SKINS[0].edge;
+/** A light streak on the blade: white on steel, paler ore on skins. */
+const SHINE = "rgba(255, 255, 255, 0.55)";
 
-function fillStroke(ctx: CanvasRenderingContext2D, fill: string, lineWidth = 4): void {
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = lineWidth;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineJoin = "round";
-  ctx.stroke();
+/** A straight double-edged blade from x0 to its point at x1, `w` wide, darker below the middle. */
+function blade(ctx: Ctx, x0: number, x1: number, w: number): void {
+  const h = w / 2;
+  poly(ctx, [x0, -h, x1 - w, -h, x1, 0, x1 - w, h, x0, h], steel, 4.5);
+  poly(ctx, [x0, 0, x1 - 2, 0, x1 - w, h - 1.5, x0, h - 1.5], edge);
+  line(ctx, [x0 + 5, -h * 0.5, x1 - w * 1.4, -h * 0.5], w * 0.13, SHINE);
 }
 
-function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, lw = 4): void {
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  fillStroke(ctx, fill, lw);
-}
-
-/** A straight blade from x0 to its point at x1, `w` wide. */
-function blade(ctx: CanvasRenderingContext2D, x0: number, x1: number, w: number, fill = blade1): void {
+/** A katana blade: thin, curving away from the cutting edge. */
+function curvedBlade(ctx: Ctx, x0: number, x1: number, w: number): void {
+  const bend = (x1 - x0) * 0.09, mid = (x0 + x1) / 2;
   ctx.beginPath();
   ctx.moveTo(x0, -w / 2);
-  ctx.lineTo(x1 - w, -w / 2);
-  ctx.lineTo(x1, 0);
-  ctx.lineTo(x1 - w, w / 2);
-  ctx.lineTo(x0, w / 2);
+  ctx.quadraticCurveTo(mid, -w / 2 - bend, x1, -bend * 1.25);
+  ctx.quadraticCurveTo(mid + 6, w / 2 - bend * 0.9, x0, w / 2);
   ctx.closePath();
-  fillStroke(ctx, fill);
-}
-
-/** A katana blade: thin, with a gentle curve toward the back edge. */
-function curvedBlade(ctx: CanvasRenderingContext2D, x0: number, x1: number, w: number): void {
-  const bend = (x1 - x0) * 0.08;
+  paint(ctx, steel, 4.5);
   ctx.beginPath();
-  ctx.moveTo(x0, -w / 2);
-  ctx.quadraticCurveTo((x0 + x1) / 2, -w / 2 - bend, x1, -bend);
-  ctx.quadraticCurveTo((x0 + x1) / 2, w / 2 - bend, x0, w / 2);
+  ctx.moveTo(x0, w * 0.12);
+  ctx.quadraticCurveTo(mid, w * 0.1 - bend, x1 - 3, -bend * 1.2);
+  ctx.quadraticCurveTo(mid + 6, w / 2 - 1 - bend * 0.9, x0, w / 2 - 1);
   ctx.closePath();
-  fillStroke(ctx, blade1);
+  paint(ctx, edge);
 }
 
-function axeHead(ctx: CanvasRenderingContext2D, x: number, side: number, size: number): void {
-  ctx.beginPath();
-  ctx.moveTo(x - size * 0.35, 0);
-  ctx.lineTo(x - size * 0.6, side * size);
-  ctx.quadraticCurveTo(x, side * size * 1.25, x + size * 0.6, side * size);
-  ctx.lineTo(x + size * 0.35, 0);
-  ctx.closePath();
-  fillStroke(ctx, blade2);
+function axeHead(ctx: Ctx, x: number, side: number, size: number): void {
+  const p = (k: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x - size * 0.3, 0);
+    ctx.quadraticCurveTo(x - size * 0.32, side * size * 0.6, x - size * 0.72 * k, side * size * k);
+    ctx.quadraticCurveTo(x, side * size * 1.34 * k, x + size * 0.72 * k, side * size * k);
+    ctx.quadraticCurveTo(x + size * 0.32, side * size * 0.6, x + size * 0.3, 0);
+    ctx.closePath();
+  };
+  p(1);
+  paint(ctx, steel, 4.5);
+  p(0.72);
+  paint(ctx, edge);
 }
 
-/** The bow's limbs: an arc bulging forward, `half` long each way. */
-function bowArc(ctx: CanvasRenderingContext2D, half: number, depth: number, fill: string): void {
-  ctx.beginPath();
-  ctx.moveTo(0, -half);
-  ctx.quadraticCurveTo(depth * 2, 0, 0, half);
-  ctx.lineWidth = 11;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineCap = "round";
-  ctx.stroke();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = fill;
-  ctx.stroke();
+/** A round handle with a wrap and an end cap. */
+function grip(ctx: Ctx, x0: number, x1: number, w: number, fill: string, wrap: string, cap: string): void {
+  box(ctx, x0, -w / 2, x1 - x0, w, w * 0.4, fill, 4);
+  for (let x = x0 + 5; x < x1 - 3; x += 5) line(ctx, [x, w * 0.3, x + 2.5, -w * 0.3], 1.8, wrap);
+  circle(ctx, x0, 0, w * 0.62, cap, 3.5);
 }
 
-function bowString(ctx: CanvasRenderingContext2D, half: number, pull: number): void {
-  ctx.beginPath();
-  ctx.moveTo(0, -half);
-  ctx.lineTo(-pull, 0);
-  ctx.lineTo(0, half);
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "#eee";
-  ctx.stroke();
+/** The bow's limbs: an arc bulging forward, `half` long each way, thick at the grip. */
+function bowArc(ctx: Ctx, half: number, depth: number, fill: string, light: string): void {
+  const arc = (lw: number, color: string, k = 1, dx = 0) => {
+    ctx.beginPath();
+    ctx.moveTo(dx - 3, -half * k);
+    ctx.quadraticCurveTo(depth * 0.7, -half * 0.86 * k, depth, -half * 0.34);
+    ctx.quadraticCurveTo(depth * 1.12, 0, depth, half * 0.34);
+    ctx.quadraticCurveTo(depth * 0.7, half * 0.86 * k, dx - 3, half * k);
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = color;
+    ctx.lineCap = "round";
+    ctx.stroke();
+  };
+  arc(12, OUTLINE);
+  arc(6, fill);
+  arc(2, light, 0.8, 4);
+  box(ctx, depth * 1.06 - 5, -9, 9, 18, 3, "#5a3c25", 3);
 }
 
-function crossbow(ctx: CanvasRenderingContext2D, bolts: number): void {
-  rect(ctx, -26, -6, 52, 12, WOOD);
+function bowString(ctx: Ctx, half: number, pull: number): void {
+  line(ctx, [-2, -half, -pull, 0, -2, half], 2, "#f5f1e4");
+}
+
+/** An arrow lying on the string. */
+function nocked(ctx: Ctx, pull: number, depth: number, tip: string): void {
+  line(ctx, [-pull, 0, depth + 16, 0], 5.5, OUTLINE);
+  line(ctx, [-pull, 0, depth + 16, 0], 2.5, WOOD_LIGHT);
+  poly(ctx, [depth + 28, 0, depth + 14, -6, depth + 14, 6], tip, 3);
+}
+
+function crossbow(ctx: Ctx, bolts: number): void {
+  box(ctx, -30, -7, 58, 14, 4, WOOD, 4.5);
+  box(ctx, -26, -4.5, 48, 4, 2, WOOD_LIGHT);
   ctx.save();
-  ctx.translate(20, 0);
-  bowArc(ctx, 26, 8, STEEL_DARK);
-  bowString(ctx, 26, 0);
+  ctx.translate(16, 0);
+  bowArc(ctx, bolts > 1 ? 34 : 29, 12, edge, steel);
+  bowString(ctx, bolts > 1 ? 34 : 29, 14);
   ctx.restore();
   for (let i = 0; i < bolts; i++) {
-    const y = (i - (bolts - 1) / 2) * 9;
-    rect(ctx, 0, y - 2, 34, 4, blade1, 2);
+    const y = (i - (bolts - 1) / 2) * 10;
+    line(ctx, [2, y * 0.6, 36, y], 6.5, OUTLINE);
+    line(ctx, [2, y * 0.6, 36, y], 3, "#e4d9bf");
+    poly(ctx, [46, y * 1.1, 34, y - 5, 34, y + 5], steel, 3);
   }
 }
+
+const BOW_HALF: Partial<Record<number, number>> = { [WeaponId.NormalBow]: 38, [WeaponId.LargeBow]: 48, [WeaponId.PoisonousBow]: 40 };
 
 /**
  * One weapon, grip at the origin. `pull` (0 to 1) draws a bow's string back.
  * `skin` (WeaponSkin) recolours blades and bows with the ore you earned it from.
  * Melee weapons are about as long as their reach, so what you see is what hits.
  */
-export function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, pull = 0, skin = 0): void {
+export function drawWeapon(ctx: Ctx, weapon: number, pull = 0, skin = 0): void {
   const sk = SKINS[skin] ?? SKINS[0];
-  blade1 = sk.color;
-  blade2 = sk.edge;
+  steel = sk.color;
+  edge = sk.edge;
   switch (weapon) {
     case WeaponId.Sword:
-      rect(ctx, -14, -4, 18, 8, WOOD);
-      rect(ctx, 4, -13, 7, 26, STEEL_DARK);
-      return blade(ctx, 11, 92, 12);
+      grip(ctx, -15, 6, 8, WOOD, WOOD_DARK, IRON_LIGHT);
+      box(ctx, 4, -15, 8, 30, 4, IRON_LIGHT, 4);
+      return blade(ctx, 12, 94, 14);
     case WeaponId.LargeSword:
-      rect(ctx, -16, -5, 20, 10, WOOD);
-      rect(ctx, 4, -16, 8, 32, GOLD);
-      return blade(ctx, 12, 108, 16);
+      grip(ctx, -20, 6, 9, "#3b5a7a", "#294055", GOLD);
+      blade(ctx, 12, 112, 20);
+      box(ctx, 3, -20, 10, 40, 5, GOLD, 4);
+      return circle(ctx, 8, 0, 4.5, skin ? edge : "#5bc3d4", 2.5);
     case WeaponId.BasicAxe:
-      rect(ctx, -14, -4, 92, 8, WOOD_LIGHT);
-      return axeHead(ctx, 66, -1, 24);
+      box(ctx, -18, -4.5, 98, 9, 4, WOOD_LIGHT, 4);
+      line(ctx, [-12, 0, 0, 0], 4, "#8d5d3a");
+      axeHead(ctx, 66, -1, 27);
+      return box(ctx, 58, -7, 16, 14, 3, IRON, 4);
     case WeaponId.DoubleAxe:
-      rect(ctx, -14, -4, 98, 8, WOOD_LIGHT);
-      axeHead(ctx, 70, -1, 26);
-      return axeHead(ctx, 70, 1, 26);
+      box(ctx, -20, -4.5, 108, 9, 4, WOOD, 4);
+      line(ctx, [-14, 0, 2, 0], 4, WOOD_DARK);
+      axeHead(ctx, 70, -1, 29);
+      axeHead(ctx, 70, 1, 29);
+      box(ctx, 60, -8, 20, 16, 4, IRON, 4);
+      return circle(ctx, 70, 0, 3.5, GOLD, 2);
     case WeaponId.ShortKatana:
-      rect(ctx, -16, -4, 22, 8, BLACK);
-      ctx.beginPath();
-      ctx.ellipse(8, 0, 4, 10, 0, 0, Math.PI * 2);
-      fillStroke(ctx, GOLD, 3);
-      return curvedBlade(ctx, 12, 98, 8);
+      grip(ctx, -20, 8, 8, BLACK, "#d9d2bf", BLACK);
+      curvedBlade(ctx, 12, 100, 10);
+      return ellipse(ctx, 9, 0, 4, 11, GOLD, 3.5);
     case WeaponId.Katana:
-      rect(ctx, -18, -4, 24, 8, BLACK);
-      ctx.beginPath();
-      ctx.ellipse(8, 0, 4, 11, 0, 0, Math.PI * 2);
-      fillStroke(ctx, "#b33a3a", 3);
-      return curvedBlade(ctx, 12, 112, 8);
+      grip(ctx, -25, 8, 8, "#8f2f33", "#f1e6cf", GOLD);
+      curvedBlade(ctx, 12, 116, 11);
+      return ellipse(ctx, 9, 0, 4.5, 12.5, GOLD, 3.5);
     case WeaponId.NormalBow:
     case WeaponId.LargeBow:
     case WeaponId.PoisonousBow: {
-      const half = weapon === WeaponId.LargeBow ? 46 : 38;
-      const fill = skin > 0 ? blade1 : weapon === WeaponId.PoisonousBow ? "#6aa84f" : WOOD;
-      bowArc(ctx, half, 12, fill);
-      return bowString(ctx, half, pull * 22);
+      const half = BOW_HALF[weapon]!;
+      const [fill, light] = skin > 0 ? [edge, steel] : weapon === WeaponId.PoisonousBow ? ["#4f8a3b", "#8fd16a"] : weapon === WeaponId.LargeBow ? ["#7a3f2c", "#c07a52"] : [WOOD, WOOD_LIGHT];
+      bowString(ctx, half, pull * 24);
+      if (pull > 0.25) nocked(ctx, pull * 24, 14, weapon === WeaponId.PoisonousBow ? "#a6e66f" : steel);
+      return bowArc(ctx, half, 14, fill, light);
     }
     case WeaponId.Crossbow:
       return crossbow(ctx, 1);
@@ -152,6 +164,17 @@ export function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number, pull =
       return crossbow(ctx, 3);
   }
 }
+
+/** A melee weapon as a cached picture, grip at the centre, WEAPON_HALF units each way. */
+export const WEAPON_HALF = 124;
+export function weaponSprite(weapon: number, skin: number): HTMLCanvasElement {
+  return cachedSprite(`w${weapon}:${skin}`, WEAPON_HALF, (ctx) => drawWeapon(ctx, weapon, 0, skin));
+}
+
+/** How far a melee weapon's tip is from its grip, for the swing trail. */
+export const WEAPON_LENGTH: Partial<Record<number, number>> = {
+  [WeaponId.Sword]: 94, [WeaponId.LargeSword]: 112, [WeaponId.BasicAxe]: 88, [WeaponId.DoubleAxe]: 96, [WeaponId.ShortKatana]: 100, [WeaponId.Katana]: 116,
+};
 
 export const isBow = (weapon: number): boolean => WEAPONS[weapon]?.slot === "secondary";
 
@@ -162,23 +185,22 @@ export function weaponIconUrl(weapon: number, skin = 0): string {
   let url = iconCache.get(key);
   if (url) return url;
   const c = document.createElement("canvas");
-  c.width = c.height = 96;
+  c.width = c.height = 128;
   const ctx = c.getContext("2d")!;
-  ctx.translate(48, 48);
+  ctx.translate(64, 64);
   if (weapon === WeaponId.Fists) {
-    ctx.beginPath();
-    ctx.arc(0, 0, 22, 0, Math.PI * 2);
-    fillStroke(ctx, "#bf8f54", 6);
+    circle(ctx, 0, 0, 33, "#bf8f54", 9);
+    for (const y of [-13, 0, 13]) line(ctx, [14, y, 24, y], 5, "#8f6638");
   } else if (isBow(weapon)) {
     ctx.rotate(-Math.PI / 4);
-    ctx.scale(1.15, 1.15);
-    ctx.translate(-10, 0);
+    ctx.scale(1.25, 1.25);
+    ctx.translate(-8, 0);
     drawWeapon(ctx, weapon, 0, skin);
   } else {
     ctx.rotate(-Math.PI / 4);
-    const len = weapon === WeaponId.LargeSword || weapon === WeaponId.Katana ? 130 : 112;
-    ctx.scale(110 / len, 110 / len);
-    ctx.translate(-len / 2 + 16, 0);
+    const len = (WEAPON_LENGTH[weapon] ?? 100) + 24;
+    ctx.scale(148 / len, 148 / len);
+    ctx.translate(-len / 2 + 22, 0);
     drawWeapon(ctx, weapon, 0, skin);
   }
   url = c.toDataURL();
@@ -186,86 +208,174 @@ export function weaponIconUrl(weapon: number, skin = 0): string {
   return url;
 }
 
-/**
- * Class helmets (ClassTree.png), drawn over the body, facing +x. Cosmetic only:
- * the design doc keeps stat effects on moomoo's hats.
- */
-export function drawHelmet(ctx: CanvasRenderingContext2D, cls: number, r: number): void {
-  const knight = (crest: string) => {
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(r * 0.1, side * r * 0.7);
-      ctx.quadraticCurveTo(r * 0.5, side * r * 1.35, r * 0.95, side * r * 1.15);
-      ctx.quadraticCurveTo(r * 0.55, side * r * 0.95, r * 0.45, side * r * 0.6);
-      ctx.closePath();
-      fillStroke(ctx, "#ecebe6", 4);
+// ---- Class looks (ClassTree.png) ------------------------------------------
+
+/** What a class carries on its back, drawn under the body: a quiver, or two swords. */
+export function drawBack(ctx: Ctx, cls: number, r: number): void {
+  if (cls === ClassId.Archer || cls === ClassId.Huntsman || cls === ClassId.Scout) {
+    ctx.save();
+    ctx.translate(-r * 0.72, -r * 0.5);
+    ctx.rotate(Math.PI + 0.62);
+    for (const y of [-0.17, 0, 0.17]) {
+      line(ctx, [r * 0.3, y * r, r * 0.92, y * r * 1.4], r * 0.1, OUTLINE);
+      poly(ctx, [r * 0.8, y * r * 1.35 - r * 0.1, r * 1.05, y * r * 1.45 - r * 0.1, r * 0.98, y * r * 1.45, r * 1.05, y * r * 1.45 + r * 0.1, r * 0.8, y * r * 1.35 + r * 0.1], "#b8433d", r * 0.055);
     }
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
-    fillStroke(ctx, STEEL_DARK, 5);
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.85, -r * 0.16, r * 1.6, r * 0.32, r * 0.16);
-    fillStroke(ctx, crest, 4);
-  };
-  switch (cls) {
-    case ClassId.HeavyKnight:
-      return knight("#5fa35a");
-    case ClassId.Scout:
-      return knight("#3cb4b4");
-    case ClassId.Samurai:
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
-      fillStroke(ctx, BLACK, 5);
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.86, -0.75, 0.75);
-      ctx.lineWidth = r * 0.22;
-      ctx.strokeStyle = "#c0392b";
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(r * 0.2, 0);
-      ctx.lineTo(-r * 0.2, -r * 0.45);
-      ctx.lineTo(-r * 0.05, 0);
-      ctx.lineTo(-r * 0.2, r * 0.45);
-      ctx.closePath();
-      return fillStroke(ctx, GOLD, 3);
-    case ClassId.Huntsman:
-      ctx.beginPath();
-      ctx.moveTo(-r * 1.15, 0);
-      ctx.quadraticCurveTo(-r * 0.6, -r * 0.95, r * 0.35, -r * 0.88);
-      ctx.quadraticCurveTo(r * 0.75, -r * 0.6, r * 0.6, 0);
-      ctx.quadraticCurveTo(r * 0.75, r * 0.6, r * 0.35, r * 0.88);
-      ctx.quadraticCurveTo(-r * 0.6, r * 0.95, -r * 1.15, 0);
-      fillStroke(ctx, "#ecebe6", 5);
-      ctx.beginPath();
-      ctx.ellipse(r * 0.38, 0, r * 0.2, r * 0.5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
-      ctx.fill();
-      return;
+    box(ctx, -r * 0.3, -r * 0.29, r * 0.85, r * 0.58, r * 0.12, "#7b4b36", r * 0.12);
+    box(ctx, r * 0.34, -r * 0.29, r * 0.16, r * 0.58, r * 0.04, "#a66d4e", r * 0.06);
+    ctx.restore();
+  } else if (cls === ClassId.Samurai) {
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(-r * 0.55, side * r * 0.45);
+      ctx.rotate(Math.PI - side * 0.62);
+      box(ctx, -r * 0.2, -r * 0.1, r * 1.05, r * 0.2, r * 0.08, "#4a3d3a", r * 0.09);
+      line(ctx, [r * 0.5, 0, r * 0.76, 0], r * 0.09, "#c9b98d");
+      ctx.restore();
+    }
   }
 }
 
-/** Arrows, bolts and turret shots, pointing along +x with the tip at the origin. */
-export function drawProjectile(ctx: CanvasRenderingContext2D, kind: number): void {
-  if (kind === ProjectileKind.TurretShot) {
+/** Hair colours, one per skin in SKIN_COLORS, so players stay easy to tell apart. */
+const HAIR: readonly (readonly [string, string])[] = [
+  ["#6f4026", "#8d5a3a"], ["#96593f", "#b27455"], ["#3d2b22", "#5b4436"], ["#d9a441", "#f0c66c"], ["#7d8792", "#a0a9b3"],
+  ["#5b2630", "#7d3c47"], ["#c9503f", "#e57a63"], ["#8d4fa8", "#ab74c4"], ["#2f3f6b", "#4a5c8f"], ["#3f6b34", "#5d8b4f"],
+];
+
+/** Hair parted at the front, the concept art's bare head: the face and one's skin colour stay in view. */
+function hair(ctx: Ctx, r: number, skin: number): void {
+  const [dark, lit] = HAIR[skin] ?? HAIR[0];
+  ctx.beginPath();
+  ctx.moveTo(r * 0.08, 0);
+  for (const side of [-1, 1]) {
+    if (side < 0) {
+      ctx.quadraticCurveTo(r * 0.3, -r * 0.42, r * 0.56, -r * 0.62);
+      ctx.quadraticCurveTo(r * 0.36, -r * 1.0, -r * 0.1, -r * 1.03);
+      ctx.quadraticCurveTo(-r * 0.94, -r * 0.92, -r * 1.05, 0);
+    } else {
+      ctx.quadraticCurveTo(-r * 0.94, r * 0.92, -r * 0.1, r * 1.03);
+      ctx.quadraticCurveTo(r * 0.36, r * 1.0, r * 0.56, r * 0.62);
+      ctx.quadraticCurveTo(r * 0.3, r * 0.42, r * 0.08, 0);
+    }
+  }
+  ctx.closePath();
+  paint(ctx, dark, r * 0.13);
+  line(ctx, [r * 0.02, 0, -r * 0.62, 0], r * 0.06, OUTLINE);
+  for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.arc(0, 0, 9, 0, Math.PI * 2);
-    return fillStroke(ctx, "#5a5d61", 4);
+    ctx.moveTo(-r * 0.12, side * r * 0.16);
+    ctx.quadraticCurveTo(0, side * r * 0.52, r * 0.24, side * r * 0.72);
+    ctx.moveTo(-r * 0.5, side * r * 0.16);
+    ctx.quadraticCurveTo(-r * 0.5, side * r * 0.52, -r * 0.2, side * r * 0.76);
+    ctx.lineWidth = r * 0.09;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = lit;
+    ctx.stroke();
+  }
+}
+
+/**
+ * Class helmets, drawn over the body, facing +x. Cosmetic only: the design doc
+ * keeps stat effects on moomoo's hats.
+ */
+export function drawHelmet(ctx: Ctx, cls: number, r: number, skin = 0): void {
+  const lw = r * 0.13;
+  const horned = (horn: string, tip: string, crest: string, crestLit: string) => {
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.22, side * r * 0.78);
+      ctx.quadraticCurveTo(-r * 0.1, side * r * 1.42, r * 0.68, side * r * 1.46);
+      ctx.quadraticCurveTo(r * 0.34, side * r * 1.16, r * 0.34, side * r * 0.76);
+      ctx.closePath();
+      paint(ctx, horn, lw);
+      line(ctx, [r * 0.38, side * r * 1.33, r * 0.54, side * r * 1.4], r * 0.09, tip);
+    }
+    circle(ctx, 0, 0, r * 0.95, "#4c5056", lw);
+    ctx.beginPath();
+    ctx.arc(-r * 0.05, -r * 0.05, r * 0.72, 0, TAU);
+    paint(ctx, "#5c6168");
+    // The face opening at the front, with a nose guard.
+    for (const side of [-1, 1]) poly(ctx, [r * 0.62, side * r * 0.1, r * 0.84, side * r * 0.14, r * 0.7, side * r * 0.52, r * 0.5, side * r * 0.46], "#26272b");
+    box(ctx, -r * 0.94, -r * 0.2, r * 1.5, r * 0.4, r * 0.18, crest, lw * 0.85);
+    for (let i = 0; i < 4; i++) line(ctx, [-r * (0.68 - i * 0.32), -r * 0.1, -r * (0.68 - i * 0.32), r * 0.1], r * 0.09, crestLit);
+    circle(ctx, r * 0.62, 0, r * 0.11, GOLD, lw * 0.6);
+  };
+  switch (cls) {
+    case ClassId.HeavyKnight:
+      return horned("#4fbf57", "#a6eba2", "#46b04e", "#8ade8a");
+    case ClassId.Scout:
+      return horned("#3d9fb3", "#a4e3ee", "#37a0b6", "#8bdbe8");
+    case ClassId.Samurai:
+      circle(ctx, 0, 0, r * 0.96, "#3d3f45", lw);
+      circle(ctx, -r * 0.06, -r * 0.06, r * 0.72, "#50535a");
+      for (let i = 0; i < 5; i++) {
+        const a = Math.PI + (i - 2) * 0.42;
+        line(ctx, [-r * 0.05, 0, Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86], r * 0.05, "#2f3036");
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.84, -0.95, 0.95);
+      ctx.lineWidth = r * 0.24;
+      ctx.strokeStyle = "#c23a35";
+      ctx.lineCap = "butt";
+      ctx.stroke();
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(r * 0.36, side * r * 0.05);
+        ctx.quadraticCurveTo(r * 0.5, side * r * 0.62, r * 1.2, side * r * 0.72);
+        ctx.quadraticCurveTo(r * 0.78, side * r * 0.4, r * 0.62, side * r * 0.02);
+        ctx.closePath();
+        paint(ctx, GOLD, lw * 0.7);
+      }
+      return circle(ctx, r * 0.42, 0, r * 0.17, "#f6d873", lw * 0.65);
+    case ClassId.Huntsman:
+      // A pointed hood, open at the front.
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.3, r * 0.08);
+      ctx.quadraticCurveTo(-r * 0.85, -r * 0.98, r * 0.12, -r * 1.0);
+      ctx.quadraticCurveTo(r * 0.72, -r * 0.92, r * 0.72, -r * 0.5);
+      ctx.quadraticCurveTo(r * 0.42, 0, r * 0.72, r * 0.5);
+      ctx.quadraticCurveTo(r * 0.72, r * 0.92, r * 0.12, r * 1.0);
+      ctx.quadraticCurveTo(-r * 0.85, r * 0.98, -r * 1.3, r * 0.08);
+      ctx.closePath();
+      paint(ctx, "#a9b0b5", lw);
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.05, r * 0.02);
+      ctx.quadraticCurveTo(-r * 0.7, -r * 0.7, r * 0.1, -r * 0.74);
+      ctx.quadraticCurveTo(-r * 0.1, -r * 0.1, -r * 1.05, r * 0.02);
+      ctx.closePath();
+      paint(ctx, "#c8cdd1");
+      line(ctx, [-r * 1.05, r * 0.03, r * 0.42, 0], r * 0.07, "#80878d");
+      ctx.beginPath();
+      ctx.moveTo(r * 0.62, -r * 0.46);
+      ctx.quadraticCurveTo(r * 0.36, 0, r * 0.62, r * 0.46);
+      ctx.lineWidth = r * 0.12;
+      ctx.strokeStyle = "#5b6167";
+      ctx.stroke();
+      return;
+    default:
+      return hair(ctx, r, skin);
+  }
+}
+
+// ---- Projectiles -----------------------------------------------------------
+
+/** Arrows, bolts and turret shots, pointing along +x with the tip at the origin. */
+export function drawProjectile(ctx: Ctx, kind: number): void {
+  if (kind === ProjectileKind.TurretShot) {
+    circle(ctx, 0, 0, 10, IRON, 4);
+    return circle(ctx, -3, -3, 3.5, "#c2c9cf");
   }
   const bolt = kind === ProjectileKind.Bolt;
   const poison = kind === ProjectileKind.PoisonArrow;
-  const len = bolt ? 34 : 46;
-  rect(ctx, -len, -2.5, len - 8, 5, poison ? "#5c8f43" : WOOD, 2.5);
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-12, -6);
-  ctx.lineTo(-12, 6);
-  ctx.closePath();
-  fillStroke(ctx, poison ? "#8fd16a" : STEEL, 2.5);
-  ctx.beginPath();
-  ctx.moveTo(-len + 10, 0);
-  ctx.lineTo(-len - 2, -7);
-  ctx.lineTo(-len + 2, 0);
-  ctx.lineTo(-len - 2, 7);
-  ctx.closePath();
-  fillStroke(ctx, bolt ? STEEL_DARK : "#e8e8e8", 2);
+  const len = bolt ? 38 : 50;
+  line(ctx, [-len, 0, -10, 0], 8, OUTLINE);
+  line(ctx, [-len, 0, -10, 0], 3.5, poison ? "#7fb35a" : bolt ? "#d8c39a" : WOOD_LIGHT);
+  poly(ctx, [2, 0, -14, -7.5, -10, 0, -14, 7.5], poison ? "#a6e66f" : "#dfe4e8", 3.5);
+  for (const side of [-1, 1]) {
+    poly(ctx, [-len + 13, side * 2, -len + 4, side * 9, -len - 7, side * 9, -len, side * 2], poison ? "#5c9440" : bolt ? IRON_LIGHT : "#d24a44", 2.5);
+  }
+}
+
+export const PROJECTILE_HALF = 62;
+export function projectileSprite(kind: number): HTMLCanvasElement {
+  return cachedSprite(`p${kind}`, PROJECTILE_HALF, (ctx) => drawProjectile(ctx, kind));
 }
