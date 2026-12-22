@@ -37,6 +37,11 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 - Spike, katana and axe damage was lowered on purpose after a playtest.
 - Melee weapons are held at a slant, out from the right hand (moomoo style). Approved; do not change the pose.
 - Hovering an item shows placed / limit.
+- *Changed in 2.0:* the axes hit harder again (basic 47, double 54): swinging only every 400 ms, they lost most duels.
+  Now they match the swords there; against buildings they do about twice as much. The katanas went down a little more (34 and 39).
+- *Changed in 2.0:* the same kill twice within three minutes pays a fifth, so friends can't farm each other.
+- *Changed in 2.0:* somebody touching your spikes no longer ends your spawn protection. Swinging, shooting, building or
+  using your ability still does.
 - *Changed in 2.0:* your swings no longer damage your own or your tribe's buildings (they repair them); use G to remove one.
 
 ## Classes, ores, anvil
@@ -45,6 +50,9 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 - The anvil upgrades one weapon at a time, in order: silver, sapphire, ruby, emerald, diamond.
 - Silver ore must look different from iron.
 - *Changed in 2.0:* ages that used to give nothing now give a perk card.
+- *Changed in 2.0:* levels take longer at the start (800 XP instead of 300 for age 2) and rise more gently after age 10 (5%
+  instead of 13%). In bot simulations age 10 came after 5 minutes; now it takes about 11, and 16 about half an hour.
+- *Changed in 2.0:* Heavy Knight has +30% health and is 5% slower.
 
 ## Settlements
 
@@ -59,8 +67,9 @@ What the owner asked for or approved, mostly while playtesting. Check here befor
 - The Sun Pit has a zig-zag entrance too narrow for Dunehorn. Dunehorn fights like MOOSTAFA and breaks buildings; Cackle is a weaker charger.
 - Animals far from every player sleep, to keep the tick fast.
 - Custom maps are code files (`maps/*.ts`); an in-game editor may come later and save the same format.
-- Bots follow the same rules as people and come in five roles. They are on the leaderboard.
+- Bots follow the same rules as people and come in five roles. They are on the leaderboard. *Added in 2.0:* they leave players below age 4 alone.
 - The menu sits over the live world; after dying you see the death screen, then the menu.
+- *Added in 2.0:* your own movement is predicted (the plan had put it off). Fighting is not, on purpose: the server decides hits.
 - Hosting on a paid server: not yet. `npm run host` shares the game from the owner's PC.
 
 ## Art

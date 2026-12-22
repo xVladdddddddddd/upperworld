@@ -4,8 +4,9 @@ A remake of **upperworld.io**, the unfinished spiritual successor to moomoo.io.
 Moomoo.io's core loop is the baseline; the upperworld.io concept art adds a
 class tree, ore tiers and modular settlements on top.
 
-- Game design doc: https://claude.ai/artifact/LESsekc8oEEHM5dqeSmTEn
-- Architecture plan: https://claude.ai/artifact/EmDJFfdjoUL5JshwWxqQak
+- [How the game plays now](docs/DESIGN.md), with every number in tables
+- [How the code works](docs/ARCHITECTURE.md), [why things are the way they are](docs/DECISIONS.md), [how it got here](docs/HISTORY.md)
+- The first design document and architecture plan are archived in [docs/design](docs/design)
 
 ## Running it
 
@@ -51,8 +52,10 @@ To put it on a server that is always online, see [DEPLOY.md](DEPLOY.md).
 
 WASD or arrows to move, mouse to aim, left click or space to hit, E to toggle
 auto attack (weapons only, as in moomoo), X to lock your facing direction, F
-to put a nearby chicken, pig or cow on a lead (F again lets go). The
-hotbar starts with your weapon (1), then your bow once the class tree gives you
+to put a nearby chicken, pig or cow on a lead (F again lets go). R uses your
+class ability, G takes down your own building under the cursor for half its
+cost, M mutes, and Escape opens the settings. Hitting your own damaged building
+repairs it. The hotbar starts with your weapon (1), then your bow once the class tree gives you
 one (2), then items: pick one with its number and click to use it (eat or
 place). Q selects your food. Hover a building to see how many you have placed
 out of its limit.
@@ -68,7 +71,7 @@ one at a time. Hats keep their moomoo effects (Booster is faster, Soldier takes
 less damage, Bull hits harder but drains you, and so on), and you keep them
 when you die. A hat draws over your class helmet.
 
-From age 6, B opens the settlement bar (an optional add-on; classic building
+From age 4, B opens the settlement bar (an optional add-on; classic building
 never needs it). Place posts like any building; moomoo walls count as posts
 too. With a segment (wall, door, fence, window, stone, iron) in hand, click one
 of your posts and then another up to 5 post widths away: the segment joins them at any angle, and
@@ -115,16 +118,18 @@ Three npm workspaces in one repo:
 - The Sun Pit (`shared/src/data/arena.ts`): our take on moomoo's boss arena.
   A solid ring of rocks in the middle of the desert. The way in zig-zags: a
   gap with a rock just inside and just outside it, and the gap is too narrow
-  for DUNEHORN. DUNEHORN fights like MOOSTAFA: it snaps round to aim, pauses,
+  for DUNEHORN. Its twin in the snow is the Frost Hollow, with RIMEMAW. DUNEHORN fights like MOOSTAFA: it snaps round to aim, pauses,
   then lunges with a wide horn swipe (sometimes twice). CACKLE charges in a
   straight line after a shaking wind-up, and is stunned if it rams something
-  it can't break. The SUN URN never moves or fights, and pays gold and ruby
-  to whoever lands the last hit. Both bosses wreck buildings they push
+  it can't break. The SUN URN never moves or fights. Loot is shared by damage
+  dealt. Both bosses wreck buildings they push
   against, spikes included. Bosses are rows in the animal table with a few
-  extra fields, and the arena is only built on the default map.
-  `ARENA_ENABLED = false` removes it, and deleting a row in `ARENA.spawns`
-  drops one boss.
-- `progression.ts`: age-up cards. Building picks and class-tree picks share
+  extra fields, and the arenas are only built on the default map.
+  `ARENA_ENABLED = false` removes them, and deleting a row in an arena's
+  `spawns` drops one boss.
+- `abilities.ts`, `goals.ts`, `star.ts`: class abilities on R, the goal chain,
+  and fallen stars.
+- `progression.ts`: age-up cards. Building, class and perk picks share
   one card id space (`shared/src/data/classes.ts`), so the schedule has no
   special case for classes.
 - `entities.ts`: `Player`, `Resource` and `Structure`. Plain classes with every field set in
@@ -141,20 +146,25 @@ byte, health a percentage byte. Each tick a client receives:
   view, tracked per connection in `knownStatics`;
 - names only the first time a player comes into view.
 
-The client sends `Input` (move bits, aim byte, buttons) at most once per tick
-and only when it changed.
+The client sends `Input` (move bits, aim byte, buttons) only when it changed:
+keys and buttons at once, the aim at most once per tick.
 
 ### Client (`client/src`)
 
 - `state.ts`: snapshot buffer and interpolation. The client estimates the
   server's clock and draws the world 100 ms in the past, blending between the
   two snapshots around that moment, so 20 updates per second look smooth at
-  any frame rate. No prediction yet (the plan defers it).
+  any frame rate.
+- `predict.ts`: your own player answers the keys at once, by running the
+  server's walking rules early and correcting itself
+  ([how](docs/ARCHITECTURE.md#prediction-clientsrcpredictts)). Add `?predict=0`
+  to the address to compare.
 - `render/`: Canvas 2D. Resources are drawn procedurally in the concept art's
   style and cached into offscreen canvases. Trees and bushes draw above
   players, as in moomoo.
-- `hud.ts`: HTML overlay for the hotbar, materials, age bar, leaderboard and
-  minimap.
+- `hud.ts`: HTML overlay for the hotbar, materials, age bar and leaderboard.
+  `minimap.ts` draws the map in the corner.
+- `audio.ts`: every sound, made in code.
 - `menu.ts`, `servers.ts`: the main menu (see [Main menu](#main-menu) below).
 
 ## Main menu
@@ -195,3 +205,4 @@ From the architecture plan:
    - 9a ✅ Tribes (found, join requests, kick, leave) and chat bubbles
    - 9b ✅ Moomoo hat shop: 30 hats bought with gold, with their moomoo effects
    - 9c ✅ Ready to deploy: one process serves everything, `/health`, player cap, heartbeat, Dockerfile, [DEPLOY.md](DEPLOY.md)
+10. ✅ [The 2.0 revamp](docs/REVAMP.md): perks, abilities, rewards for fighting, roads, day and night, fallen stars, a second arena, new graphics, interface and sound

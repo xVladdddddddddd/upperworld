@@ -75,6 +75,18 @@ aims, how early it eats in a fight and whether it swaps hats mid-fight like a
 good moomoo player (Bull Helmet to hit, Soldier Helmet to take hits, Booster
 Hat to travel).
 
+They play by the 2.0 rules too:
+
+- They pick perks that suit their role, and use their class ability: dashes to close in or get away, the slam when
+  somebody is close, volley at range, smoke before a fight or to escape one.
+- They walk over bridges instead of wading, and through the zig-zag door of an arena.
+- Strong ones race to fallen stars and try the bosses.
+- They repair their base after an attack.
+- **They leave newcomers alone.** Hunters ignore anyone below age 4, anyone less than half their own age, anyone still
+  protected, and anyone hidden they couldn't see. If you hit them first, they hit back.
+
+Archers keep their distance. Everyone else shoots while far away, then comes close and fights with the blade.
+
 Clan founders let you into their tribe if it has room: ask to join from the
 tribe menu, and you farm next to them with their turrets on your side.
 
@@ -89,7 +101,7 @@ tribe menu, and you farm next to them with their turrets on your side.
   buildings around its centre, in build order.
 - **A new role:** add a row. The brain never names a role, it reads the row:
   `fights: "hunt"` makes it look for fights, `raidAge` makes it raid, `clan`
-  puts it in a clan, and so on.
+  puts it in a clan, and so on. `perks` lists the perks it likes, best first.
 
 ## Turning it off
 
@@ -102,6 +114,7 @@ changes; the bot code isn't loaded.
 | --- | --- |
 | `server/src/bots/roles.ts` | The roles, names, clan tags and base layouts, as data. |
 | `server/src/bots/bot.ts` | One bot's brain: reflexes, fights and goals. |
+| `server/src/bots/route.ts` | The way to somewhere: which bridge, and round an arena's door. |
 | `server/src/bots/population.ts` | The crowd: who joins, clans, leaving and replacements. |
 | `server/src/walker.ts` | Steering round obstacles, shared with map NPCs. |
 | `scripts/bots.mjs` | `npm run dev:bots`. |
@@ -109,8 +122,8 @@ changes; the bot code isn't loaded.
 
 ## Known limits
 
-- Bots walk in straight lines and sidestep around trees and walls. There is no
-  full pathfinding, so a bot can get stuck for a few seconds behind a long
+- Between bridges and doors, bots walk in straight lines and sidestep around
+  trees and walls. There is no full pathfinding, so a bot can get stuck for a few seconds behind a long
   wall before it gives up on what it was doing.
 - Bots don't use the settlement add-on (posts, rooms, chests) yet; their bases
   are classic moomoo bases.
